@@ -1,7 +1,13 @@
-"""Model loading. Lamia replaces load_model() with the MLflow registry loader."""
+"""Model loading. Lamia replaces load_model() with the MLflow registry loader.
+
+Interface the rest of the app relies on:
+    load_model(name) -> object with .version and .predict(PIL.Image) -> list[dict]
+    each dict: {"label": "fire"|"smoke", "confidence": float, "box": [x1,y1,x2,y2]}
+"""
 from PIL import Image
 
 CONF = 0.25
+MODEL_NAMES = ("baseline", "detector")
 
 
 class StubDetector:
@@ -13,7 +19,20 @@ class StubDetector:
                  "box": [w * 0.25, h * 0.25, w * 0.75, h * 0.75]}]
 
 
-def load_model():
+class StubBaseline:
+    """Classifier stand-in: a classifier has no boxes, so the box is the whole image."""
+
+    version = "stub-baseline-0"
+
+    def predict(self, image: Image.Image) -> list[dict]:
+        w, h = image.size
+        return [{"label": "smoke", "confidence": 0.7,
+                 "box": [0.0, 0.0, float(w), float(h)]}]
+
+
+def load_model(name: str = "detector"):
+    if name == "baseline":
+        return StubBaseline()
     return StubDetector()
 
 
