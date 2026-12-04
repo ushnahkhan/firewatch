@@ -1,0 +1,11 @@
+.git
+.dvc
+.venv
+__pycache__
+data/
+models/
+mlruns/
+reports/
+notebooks/
+*.pt
+.env
