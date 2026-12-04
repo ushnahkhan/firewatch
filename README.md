@@ -153,3 +153,65 @@ Baseline rows are the registered run `baseline-v1` (macro averages; Simuletic ma
 ## Git workflow
 
 Branches `feat/data`, `feat/baseline`, `feat/detector`; changes go through pull requests reviewed by another member. No raw data, model weights, `.env` or tokens in Git (see `.gitignore`).
+
+## FireWatch API and web app (Phase 2)
+
+FireWatch serves the models behind a FastAPI service with a small web UI. It is a prototype, not a certified safety system.
+
+> Status: the two models behind the API are placeholders (stubs) until the MLflow registry loader is connected in `src/api/model.py`. The API contract, alerts, history and UI are real.
+
+### Run locally
+
+    python -m venv .venv
+    .venv\Scripts\Activate.ps1
+    pip install -r requirements-dev.txt
+    python -m uvicorn src.api.main:app --port 8000
+
+Open http://localhost:8000.
+
+### Run with Docker
+
+    docker compose up --build
+
+Open http://localhost:8000. Detection history is kept in a Docker volume.
+
+### Endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/` | Upload page (detect, model selector, alert banner) |
+| GET | `/history` | History page |
+| GET | `/health` | Service status and model version |
+| GET | `/models` | Available models (`baseline`, `detector`) |
+| GET | `/api/history?limit=50` | Past detections as JSON, newest first |
+| POST | `/predict?model=detector` | Multipart upload with field `file`; returns label, boxes, confidence, latency |
+
+Example (PowerShell):
+
+    curl.exe -F "file=@fire.png" "http://localhost:8000/predict?model=detector"
+
+### Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ALERT_THRESHOLD` | `0.5` | Minimum confidence for a fire or smoke detection to raise an alert |
+| `ALERT_WEBHOOK_URL` | unset | If set, each alert is also POSTed to this URL as JSON |
+| `FIREWATCH_DB` | `firewatch_history.db` | SQLite file for detection history (Docker sets `/data/firewatch_history.db`) |
+| `MLFLOW_TRACKING_*` | unset | Reserved for loading the registered model |
+
+### Tests and CI
+
+    pip install -r requirements-dev.txt
+    python -m pytest -q
+
+GitHub Actions lints, runs the tests, builds the Docker image, checks `/health` inside the container, and pushes the image to GHCR on every push to `main`.
+
+### User guide
+
+1. Open the app and click **Choose File** to pick a CCTV image.
+2. Pick a model: **Detector** (finds fire and smoke with boxes) or **Baseline** (labels the whole image).
+3. Click **Detect**. The badge shows the result: fire (red), smoke (grey) or normal (green).
+4. A red **ALERT** banner appears when a fire or smoke detection passes the alert threshold. The alert is also written to the server log.
+5. Open **History** to see past detections with time, file, model, result, confidence and whether an alert was raised.
+
+Known limits: fog can look like smoke, night scenes are harder, and this is not a certified safety system.
