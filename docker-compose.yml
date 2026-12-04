@@ -7,8 +7,16 @@ services:
       - MLFLOW_TRACKING_URI
       - MLFLOW_TRACKING_USERNAME
       - MLFLOW_TRACKING_PASSWORD
+      - ALERT_THRESHOLD=${ALERT_THRESHOLD:-0.5}
+      - ALERT_WEBHOOK_URL
+      - FIREWATCH_DB=/data/firewatch_history.db
+    volumes:
+      - history:/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 30s
       timeout: 5s
       retries: 3
+
+volumes:
+  history:
