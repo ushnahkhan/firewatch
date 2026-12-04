@@ -229,3 +229,5 @@ __marimo__/
 *.onnx
 .vscode/
 docs/
+
+firewatch_history.db

@@ -12,3 +12,5 @@ class PredictResponse(BaseModel):
     detections: list[Detection]
     inference_ms: float
     model_version: str
+    model_name: str = "detector"  # baseline | detector
+    alerted: bool = False
