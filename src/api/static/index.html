@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FireWatch</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  h1 { margin-bottom: 0.2rem; }
+  .sub { color: #666; margin-top: 0; }
+  .row { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin: 1rem 0; }
+  button { background: #c0392b; color: #fff; border: 0; padding: 0.6rem 1.2rem; border-radius: 6px; font-size: 1rem; cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  canvas { max-width: 100%; border: 1px solid #ccc; border-radius: 6px; background: #fafafa; }
+  #badge { display: inline-block; padding: 0.3rem 0.8rem; border-radius: 999px; font-weight: 600; background: #eee; }
+  #badge.fire { background: #c0392b; color: #fff; }
+  #badge.smoke { background: #7f8c8d; color: #fff; }
+  #badge.normal { background: #27ae60; color: #fff; }
+  pre { background: #f4f4f4; padding: 0.8rem; border-radius: 6px; overflow-x: auto; }
+</style>
+</head>
+<body>
+<h1>FireWatch</h1>
+<p class="sub">Upload an image to detect fire and smoke.</p>
+<div class="row">
+  <input type="file" id="file" accept="image/*">
+  <button id="go">Detect</button>
+  <span id="badge">no result yet</span>
+</div>
+<p id="status"></p>
+<canvas id="canvas" width="640" height="360"></canvas>
+<h3>Raw response</h3>
+<pre id="out">-</pre>
+<script>
+const input = document.getElementById('file');
+const btn = document.getElementById('go');
+const badge = document.getElementById('badge');
+const statusEl = document.getElementById('status');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const out = document.getElementById('out');
+let img = null;
+
+input.addEventListener('change', () => {
+  const f = input.files[0];
+  if (!f) return;
+  img = new Image();
+  img.onload = () => {
+    canvas.width = img.width;
+    canvas.height = img.height;
+    ctx.drawImage(img, 0, 0);
+  };
+  img.src = URL.createObjectURL(f);
+  badge.textContent = 'no result yet';
+  badge.className = '';
+});
+
+btn.addEventListener('click', async () => {
+  const f = input.files[0];
+  if (!f) { statusEl.textContent = 'Choose an image first.'; return; }
+  btn.disabled = true;
+  statusEl.textContent = 'Running detection...';
+  const fd = new FormData();
+  fd.append('file', f);
+  try {
+    const r = await fetch('/predict', { method: 'POST', body: fd });
+    const data = await r.json();
+    if (!r.ok) {
+      statusEl.textContent = 'Error: ' + (data.detail || r.status);
+      return;
+    }
+    out.textContent = JSON.stringify(data, null, 2);
+    badge.textContent = data.image_label.toUpperCase();
+    badge.className = data.image_label;
+    statusEl.textContent = 'Done in ' + data.inference_ms + ' ms (model ' + data.model_version + ')';
+    ctx.drawImage(img, 0, 0);
+    const lw = Math.max(2, img.width / 200);
+    ctx.lineWidth = lw;
+    ctx.font = Math.max(14, img.width / 40) + 'px sans-serif';
+    for (const d of data.detections) {
+      const [x1, y1, x2, y2] = d.box;
+      const color = d.label === 'fire' ? '#e74c3c' : '#95a5a6';
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+      ctx.fillText(d.label + ' ' + d.confidence.toFixed(2), x1 + 4, Math.max(y1 - 6, 16));
+    }
+  } catch (e) {
+    statusEl.textContent = 'Request failed: ' + e;
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
