@@ -3,3 +3,4 @@ uvicorn
 python-multipart
 pillow
 pydantic
+opentelemetry-api<1.46
