@@ -3,5 +3,3 @@ uvicorn
 python-multipart
 pillow
 pydantic
-pytest
-httpx
