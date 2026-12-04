@@ -1,7 +1,9 @@
 import io
 import time
+from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import HTMLResponse
 from PIL import Image
 
 from src.api.model import image_label, load_model
@@ -9,6 +11,7 @@ from src.api.schemas import PredictResponse
 
 app = FastAPI(title="FireWatch API")
 _model = None
+INDEX_HTML = Path(__file__).parent / "static" / "index.html"
 
 
 def get_model():
@@ -16,6 +19,11 @@ def get_model():
     if _model is None:
         _model = load_model()
     return _model
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def index():
+    return INDEX_HTML.read_text(encoding="utf-8")
 
 
 @app.get("/health")
