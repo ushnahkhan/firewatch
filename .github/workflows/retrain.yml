@@ -1,0 +1,50 @@
+name: Retrain request
+
+# Runs when the monitoring service detects drift (repository_dispatch "drift-detected", sent by
+# src/monitoring/drift.py) or when started by hand. It records the request as a GitHub issue with the
+# drift details and shows which DVC stages a retrain would re-run. The heavy training itself runs on a
+# GPU (notebooks/train_detector_colab.ipynb: dvc repro, then python -m src.tracking.register), after
+# which the API picks up the new "staging" model version on its next restart.
+
+on:
+  repository_dispatch:
+    types: [drift-detected]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Show the retraining pipeline
+        run: |
+          pip install -q dvc
+          dvc dag | tee dag.txt
+
+      - name: Open a retraining issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PAYLOAD: ${{ toJson(github.event.client_payload) }}
+        run: |
+          {
+            echo "Drift was reported by the FireWatch monitoring service."
+            echo
+            echo "Details: \`$PAYLOAD\`"
+            echo
+            echo "Next step: run the Colab notebook (or \`dvc repro\` on a GPU machine), register the new model with \`python -m src.tracking.register\`, then restart the API."
+            echo
+            echo "Pipeline stages:"
+            echo '```'
+            cat dag.txt
+            echo '```'
+          } > body.md
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Retrain requested: drift detected" --body-file body.md

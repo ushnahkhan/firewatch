@@ -1,0 +1,3 @@
+# Model serving deps. torch is installed first in the Dockerfile (CPU build) to keep the image small.
+ultralytics
+mlflow-skinny

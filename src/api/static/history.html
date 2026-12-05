@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FireWatch - History</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  nav a { margin-right: 1rem; color: #c0392b; text-decoration: none; font-weight: 600; }
+  h1 { margin-bottom: 0.2rem; }
+  .sub { color: #666; margin-top: 0; }
+  table { border-collapse: collapse; width: 100%; margin-top: 1rem; font-size: 0.92rem; }
+  th, td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid #e3e3e3; }
+  th { background: #f4f4f4; }
+  .fire { color: #c0392b; font-weight: 600; }
+  .smoke { color: #7f8c8d; font-weight: 600; }
+  .normal { color: #27ae60; font-weight: 600; }
+  .alerted { background: #fdecea; }
+</style>
+</head>
+<body>
+<nav><a href="/">Detect</a><a href="/history">History</a><a href="/drift/report">Drift report</a></nav>
+<h1>Detection history</h1>
+<p class="sub">The 50 most recent detections, newest first.</p>
+<table>
+  <thead>
+    <tr><th>Time (UTC)</th><th>File</th><th>Model</th><th>Result</th><th>Top conf.</th><th>Boxes</th><th>ms</th><th>Alert</th></tr>
+  </thead>
+  <tbody id="rows"></tbody>
+</table>
+<p id="empty"></p>
+<script>
+fetch('/api/history?limit=50')
+  .then(r => r.json())
+  .then(items => {
+    const body = document.getElementById('rows');
+    if (!items.length) {
+      document.getElementById('empty').textContent = 'No detections yet. Run one on the Detect page.';
+      return;
+    }
+    for (const it of items) {
+      const tr = document.createElement('tr');
+      if (it.alerted) tr.className = 'alerted';
+      const cells = [
+        it.created_at.replace('T', ' ').slice(0, 19),
+        it.filename || '-',
+        it.model_name,
+        it.image_label,
+        it.top_confidence.toFixed(2),
+        it.n_detections,
+        it.inference_ms,
+        it.alerted ? 'YES' : '-'
+      ];
+      cells.forEach((value, i) => {
+        const td = document.createElement('td');
+        td.textContent = value;
+        if (i === 3) td.className = it.image_label;
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    }
+  })
+  .catch(e => { document.getElementById('empty').textContent = 'Could not load history: ' + e; });
+</script>
+</body>
+</html>

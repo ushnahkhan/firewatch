@@ -1,0 +1,61 @@
+# One command starts the whole stack:  docker compose up --build
+#   API + web UI    http://localhost:8000      (docs at /docs, metrics at /metrics)
+#   Prometheus      http://localhost:9090
+#   Grafana         http://localhost:3000      (login admin / admin, dashboard "FireWatch service and model health")
+services:
+  api:
+    build: .
+    image: firewatch:latest
+    ports:
+      - "8000:8000"
+    environment:
+      - MLFLOW_TRACKING_URI
+      - MLFLOW_TRACKING_USERNAME
+      - MLFLOW_TRACKING_PASSWORD
+      - FIREWATCH_REQUIRE_REAL
+      - ALERT_THRESHOLD=${ALERT_THRESHOLD:-0.5}
+      - ALERT_WEBHOOK_URL
+      - FIREWATCH_DB=/data/firewatch_history.db
+      - DRIFT_INTERVAL_SECONDS=${DRIFT_INTERVAL_SECONDS:-300}
+      - DRIFT_WINDOW=${DRIFT_WINDOW:-50}
+      - DRIFT_AUTO_TRIGGER=${DRIFT_AUTO_TRIGGER:-1}
+      - GITHUB_TOKEN
+      - GITHUB_REPOSITORY
+    volumes:
+      - history:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s   # the first start downloads the models from the MLflow registry
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      - api
+
+  grafana:
+    image: grafana/grafana:11.6.0
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - GF_USERS_DEFAULT_THEME=light
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
+volumes:
+  history:
+  prometheus-data:
+  grafana-data:
