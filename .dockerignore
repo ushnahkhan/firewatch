@@ -8,4 +8,9 @@ mlruns/
 reports/
 notebooks/
 *.pt
+.envmonitoring/
+tests/
+docs/
+report/
+.github/
 .env

@@ -4,3 +4,7 @@ python-multipart
 pillow
 pydantic
 opentelemetry-api<1.46
+prometheus-client
+# Evidently 0.7 does not import with pandas 3
+pandas<3
+evidently
