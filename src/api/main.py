@@ -73,6 +73,9 @@ async def track_requests(request: Request, call_next):
         path = route.path if route else "unmatched"
         if path != "/metrics":
             metrics.record_request(request.method, path, status, metrics.now() - start)
+app = FastAPI(title="FireWatch API")
+_models: dict = {}
+STATIC_DIR = Path(__file__).parent / "static"
 
 
 def get_model(name: str = "detector"):
@@ -126,6 +129,7 @@ def drift_report():
     if not path.exists():
         raise HTTPException(status_code=404, detail="No drift report yet. Call GET /drift first.")
     return FileResponse(path, media_type="text/html")
+    return {"status": "ok", "model_version": get_model().version}
 
 
 @app.get("/models")

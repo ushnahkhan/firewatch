@@ -13,3 +13,4 @@ tests/
 docs/
 report/
 .github/
+.env

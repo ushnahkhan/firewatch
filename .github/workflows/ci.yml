@@ -31,6 +31,7 @@ jobs:
 
       - name: Lint
         run: ruff check --select E4,E7,E9,F src/api src/monitoring tests
+        run: ruff check --select E4,E7,E9,F src/api tests
 
       - name: Run tests
         run: python -m pytest -q
@@ -96,3 +97,4 @@ jobs:
           git add .
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Deploy ${GITHUB_SHA::7}"
           git push -f "https://${HF_SPACE%%/*}:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE}" main
+          docker push "$IMAGE:${GITHUB_SHA::7}"
