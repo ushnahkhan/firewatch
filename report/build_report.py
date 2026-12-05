@@ -38,7 +38,7 @@ cellb = ParagraphStyle("cellb", parent=cell, fontName="Helvetica-Bold")
 
 # what a missing screenshot should contain
 TO_ADD = {
-    "live_ui.png": "Screenshot of the live deployed UI (browser with the hf.space URL visible), after a successful detection.",
+    "live_ui.png": "Screenshot of the live deployed UI (browser with the onrender.com URL visible), after a successful detection.",
     "grafana.png": "Screenshot of the Grafana dashboard (docker compose up, http://localhost:3000).",
 }
 
@@ -131,7 +131,7 @@ S.append(grid([
     ["Item", "Link"],
     ["GitHub repository (Phase 1 + 2)", val(CFG["github_url"], "")],
     ["DagsHub / MLflow server", val(CFG["dagshub_url"], "DagsHub URL")],
-    ["Live deployed endpoint / UI", val(CFG["live_url"], "Hugging Face Space URL, e.g. https://USER-firewatch.hf.space")],
+    ["Live deployed endpoint / UI", val(CFG["live_url"], "Render URL")],
     ["Container image (built and pushed by CI)", Paragraph("ghcr.io/ushnahkhan/firewatch (tags: latest, commit SHA)", cell)],
 ], [5.6 * cm, W - 5.6 * cm]))
 
@@ -146,7 +146,7 @@ S.append(Paragraph(
     "<b>Phase 2</b> productionizes it: a FastAPI service (<i>/predict</i>, <i>/health</i>) with a web UI that loads the "
     "registered models from the MLflow registry; a Docker image and a docker-compose stack with Prometheus and Grafana; "
     "an Evidently drift check with a retraining hook; a GitHub Actions pipeline that lints, tests, builds, smoke-tests, "
-    "publishes the image and deploys it to a free Hugging Face Space. Every change followed a feature-branch and "
+    "publishes the image, and Render redeploys the free web service from main. Every change followed a feature-branch and "
     "pull-request workflow, reviewed and merged by a different member.", body))
 
 S.append(Paragraph("2. Architecture", h1))
@@ -158,8 +158,8 @@ S.append(row(
         "(alias <i>staging</i>).", body),
      Paragraph(
         "<b>Delivery.</b> A push to GitHub runs <i>ci.yml</i>: ruff, 41 pytest tests, Docker build and a /health smoke "
-        "test; on main the image goes to GHCR and the serving files are pushed to a Hugging Face Space, which builds "
-        "the same Dockerfile.", body),
+        "test; on main the image goes to GHCR, and Render rebuilds the same Dockerfile from "
+        "the main branch (auto-deploy).", body),
      Paragraph(
         "<b>Serving.</b> The container downloads the registered models from MLflow at startup, answers /predict, stores "
         "every prediction in SQLite and exposes /metrics, /drift and /health.", body),
@@ -202,7 +202,7 @@ S.append(Paragraph(
     "volume for history, drift reports and downloaded models and a healthcheck on /health; Prometheus (9090), which scrapes "
     "api:8000/metrics; and Grafana (3000) with the datasource and the <i>FireWatch service and model health</i> dashboard "
     "provisioned from <i>monitoring/</i>. Secrets come from the environment; <i>.env.example</i> lists the variables.", body))
-S.append(row(shot("containers.png", W / 2 - 0.3 * cm, "Figure 4. docker compose up --build: image built, container started, healthcheck 200 (earlier API-only build).", max_h=4.6 * cm),
+S.append(row(shot("containers.png", W / 2 - 0.3 * cm, "Figure 4. docker compose ps: API (healthy), Prometheus and Grafana running; /health from the API container.", max_h=4.6 * cm),
              shot("logs.png", W / 2 - 0.3 * cm, "Figure 5. Container logs: compose healthcheck calling /health every 30 s.", max_h=4.6 * cm),
              widths=[W / 2, W / 2]))
 
@@ -211,9 +211,9 @@ S.append(Paragraph(
     "<i>.github/workflows/ci.yml</i> runs on every push and on pull requests to main. <b>Job 1</b> (lint and test): "
     "ruff on <i>src/api</i>, <i>src/monitoring</i> and <i>tests</i>, then pytest (41 tests). <b>Job 2</b> (docker, after "
     "Job 1): builds the image, starts it and polls /health; on main it pushes <i>ghcr.io/ushnahkhan/firewatch</i> tagged "
-    "latest and with the commit SHA using the built-in GITHUB_TOKEN. <b>Job 3</b> (deploy, main only): pushes the Dockerfile, "
-    "requirements and <i>src/</i> to the Hugging Face Space, which rebuilds and restarts; it needs the <i>HF_TOKEN</i> secret and "
-    "<i>HF_SPACE</i> variable and is skipped if they are missing. <i>retrain.yml</i> runs on a drift dispatch. The run history "
+    "latest and with the commit SHA using the built-in GITHUB_TOKEN. <b>Deployment:</b> Render watches main and rebuilds "
+    "the Dockerfile on every merge (auto-deploy). Job 3 (Hugging Face push) is kept but skipped, because its "
+    "<i>HF_TOKEN</i> secret is not set. <i>retrain.yml</i> runs on a drift dispatch. The run history "
     "shows the pipeline catching a real problem: runs #1 and #2 failed because a fresh install resolved opentelemetry-api "
     "1.46.0, which breaks FastAPI 0.165.1; pinning <i>opentelemetry-api&lt;1.46</i> fixed runs #3 to #6. A similar trap appeared "
     "in Phase 2: Evidently 0.7 does not import with pandas 3, so <i>pandas&lt;3</i> is pinned.", body))
@@ -244,13 +244,16 @@ S.append(row(shot("drift_report.png", half - 0.3 * cm, "Figure 9. Evidently repo
 
 S.append(Paragraph("7. Cloud deployment (free tier)", h1))
 S.append(Paragraph(
-    "Deployed as a Docker Space on Hugging Face (free CPU, 16 GB RAM), which builds the same Dockerfile. MLflow credentials are "
-    "Space secrets, so the container downloads the registered models from DagsHub at startup; the Space serves the UI, "
-    "/predict, /health, /metrics and /drift. Render and Railway free tiers have 512 MB of RAM or no free plan, too little for "
-    "PyTorch. Free-tier limits: the Space sleeps after 48 hours without traffic and its disk is reset on restart, so "
-    "history and drift reports start empty; Prometheus and Grafana run in the compose stack, not on the Space.", body))
-S.append(row(shot("grafana.png", half - 0.3 * cm, "Figure 11. Grafana dashboard from the compose stack.", box_h=1.3 * cm),
-             shot("live_ui.png", half - 0.3 * cm, "Figure 12. Live deployed UI.", box_h=1.3 * cm), widths=[half, half]))
+    "Deployed as a free Docker web service on Render (" + link(CFG["live_url"]) + "), built from the same Dockerfile and "
+    "redeployed automatically on every merge to main. It serves the UI, /predict, /health, /metrics, /drift and /docs. "
+    "We first planned a Hugging Face Docker Space, but Hugging Face now needs a PRO subscription for Docker Spaces. "
+    "The free Render instance has 512 MB of RAM, too little to load PyTorch and the YOLO weights, so the live service "
+    "runs without MLflow credentials and serves the placeholder models (/health reports model_source \"stub\"). "
+    "With MLflow credentials and a larger instance the same image loads the registered models (checked against a local MLflow store). Free-tier limits: "
+    "the service sleeps after 15 minutes without traffic (the first request then takes about a minute) and its disk "
+    "resets on every restart, so history and drift reports start empty; Prometheus and Grafana run in the compose stack.", body))
+S.append(row(shot("grafana.png", half - 0.3 * cm, "Figure 11. Grafana dashboard from the compose stack after test traffic (no 5xx errors, so the error-rate panel is empty).", box_h=1.3 * cm),
+             shot("live_ui.png", half - 0.3 * cm, "Figure 12. Live UI at firewatch-lzdp.onrender.com: test image uploaded, fire box and alert banner (placeholder model).", box_h=1.3 * cm), widths=[half, half]))
 
 S.append(Paragraph("8. Testing", h1))
 S.append(Paragraph(
@@ -270,7 +273,7 @@ S.append(grid([
      "FastAPI app, web UI, model selector, alerts, history page, first 31 tests, README and user guide"],
     ["Lamia", "YOLO detector, MLflow tracking and registry, comparison",
      "MLflow registry model loader, Prometheus metrics and Grafana, Evidently drift check, retraining hook and workflow, "
-     "Hugging Face deployment job, architecture diagram, report"],
+     "cloud deployment (Render), architecture diagram, report"],
 ], [1.7 * cm, 5.2 * cm, W - 6.9 * cm]))
 S.append(Spacer(1, 3))
 third = (W - 0.4 * cm) / 3
@@ -285,7 +288,7 @@ for t in [
     "Drift is measured on prediction statistics (confidence, count, label, latency) because ground-truth labels are not available in production; "
     "the default reference is the service's own first predictions, so a shifted start would hide drift. A validation-set CSV can be supplied instead.",
     "Retraining is triggered automatically but executed manually on a GPU; the free GitHub runner cannot train YOLO on D-Fire.",
-    "Free hosting sleeps and forgets history. Image upload only (no video clips). Fog resembles smoke and night scenes are hard. Not a certified safety system.",
+    "Free hosting sleeps, forgets history and has too little memory for the real models, so the live service uses placeholder models. Image upload only (no video clips). Fog resembles smoke and night scenes are hard. Not a certified safety system.",
 ]:
     S.append(b(t))
 
