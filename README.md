@@ -222,6 +222,8 @@ Example: `curl -F "file=@fire.png" "http://localhost:8000/predict?model=detector
 | `FIREWATCH_WEIGHTS_DIR` | unset | Load weights from this folder instead of MLflow |
 | `FIREWATCH_REQUIRE_REAL` | unset (Docker: `1`) | `1` = fail at startup if the real model cannot be loaded (no stub fallback) |
 | `FIREWATCH_THREADS` | `1` | onnxruntime threads per model |
+| `FIREWATCH_CONF_DETECTOR` | `0.40` | The detector's minimum box confidence; weaker boxes are dropped, so the image counts as normal (the offline evaluation used 0.25) |
+| `FIREWATCH_CONF_BASELINE` | `0.60` | The baseline's minimum fire/smoke probability; less certain guesses count as normal |
 | `ALERT_THRESHOLD` | `0.5` | Minimum confidence for an alert |
 | `ALERT_WEBHOOK_URL` | unset | Each alert is also POSTed here as JSON |
 | `FIREWATCH_DB` | `firewatch_history.db` | SQLite history (Docker: `/data/firewatch_history.db`) |

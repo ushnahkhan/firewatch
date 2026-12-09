@@ -29,8 +29,17 @@ import numpy as np
 
 logger = logging.getLogger("firewatch.model")
 
-CONF = 0.25
+CONF = 0.25  # box threshold used in the offline evaluation (params.yaml detector.conf)
 IOU = 0.45
+# Serving decision thresholds: weaker outputs count as "normal". Higher than CONF because a
+# false fire alarm on everyday photos costs more here than in the benchmark; override with
+# FIREWATCH_CONF_DETECTOR / FIREWATCH_CONF_BASELINE (0..1).
+DEFAULT_THRESHOLDS = {"detector": 0.40, "baseline": 0.60}
+
+
+def decision_threshold(name: str) -> float:
+    raw = os.environ.get(f"FIREWATCH_CONF_{name.upper()}")
+    return float(raw) if raw else DEFAULT_THRESHOLDS[name]
 MODEL_NAMES = ("baseline", "detector")
 REGISTERED = {"baseline": "firewatch-baseline", "detector": "firewatch-detector"}
 BASELINE_CLASSES = ["fire", "smoke", "normal"]  # index order of the Phase 1 classifier
@@ -133,9 +142,10 @@ def _build_detector(path: Path, version: str, source: str):
     from ultralytics import YOLO
 
     yolo = YOLO(str(path))
+    min_conf = decision_threshold("detector")
 
     def predict(image):
-        res = yolo.predict(image, conf=CONF, imgsz=640, verbose=False)[0]
+        res = yolo.predict(image, conf=min_conf, imgsz=640, verbose=False)[0]
         out = []
         for cls, conf, box in zip(res.boxes.cls.tolist(), res.boxes.conf.tolist(), res.boxes.xyxy.tolist()):
             out.append({"label": yolo.names[int(cls)], "confidence": float(conf),
@@ -160,16 +170,12 @@ def _build_baseline(path: Path, version: str, source: str):
     model.eval()
     tf = transforms.Compose([transforms.Resize((224, 224)), transforms.ToTensor(),
                              transforms.Normalize(MEAN, STD)])
+    min_prob = decision_threshold("baseline")
 
     def predict(image):
         with torch.no_grad():
-            probs = torch.softmax(model(tf(image).unsqueeze(0)), dim=1)[0]
-        idx = int(probs.argmax())
-        label = BASELINE_CLASSES[idx]
-        if label == "normal":
-            return []
-        w, h = image.size
-        return [{"label": label, "confidence": float(probs[idx]), "box": [0.0, 0.0, float(w), float(h)]}]
+            logits = model(tf(image).unsqueeze(0)).numpy()
+        return classify(logits, BASELINE_CLASSES, image.size, min_prob)
 
     return SimpleNamespace(version=version, source=source, predict=predict)
 
@@ -255,13 +261,14 @@ def _build_detector_onnx(path: Path, version: str, source: str):
     meta = _read_meta(path)
     names = {int(k): v for k, v in meta.get("names", {"0": "smoke", "1": "fire"}).items()}
     size = int(meta.get("imgsz", 640))
+    conf = decision_threshold("detector")
     sess = _ort_session(path)
     input_name = sess.get_inputs()[0].name
 
     def predict(image):
         x, scale, pad = letterbox(image, size)
         output = sess.run(None, {input_name: x})[0]
-        return decode_yolo(output, names, scale, pad, image.size)
+        return decode_yolo(output, names, scale, pad, image.size, conf=conf)
 
     return SimpleNamespace(version=version, source=source, predict=predict)
 
@@ -274,12 +281,13 @@ def classifier_input(image, size: int = 224, mean=MEAN, std=STD) -> np.ndarray:
     return x.transpose(2, 0, 1)[None].astype(np.float32)
 
 
-def classify(logits: np.ndarray, classes: list[str], image_size: tuple) -> list[dict]:
+def classify(logits: np.ndarray, classes: list[str], image_size: tuple, min_prob: float = 0.0) -> list[dict]:
+    """Softmax + argmax; "normal", or a fire/smoke guess below min_prob, gives no detection."""
     z = logits.reshape(-1).astype(np.float64)
     probs = np.exp(z - z.max())
     probs /= probs.sum()
     idx = int(probs.argmax())
-    if classes[idx] == "normal":
+    if classes[idx] == "normal" or probs[idx] < min_prob:
         return []
     w, h = image_size
     return [{"label": classes[idx], "confidence": float(probs[idx]), "box": [0.0, 0.0, float(w), float(h)]}]
@@ -290,12 +298,13 @@ def _build_baseline_onnx(path: Path, version: str, source: str):
     classes = meta.get("classes", BASELINE_CLASSES)
     size = int(meta.get("size", 224))
     mean, std = tuple(meta.get("mean", MEAN)), tuple(meta.get("std", STD))
+    min_prob = decision_threshold("baseline")
     sess = _ort_session(path)
     input_name = sess.get_inputs()[0].name
 
     def predict(image):
         logits = sess.run(None, {input_name: classifier_input(image, size, mean, std)})[0]
-        return classify(logits, classes, image.size)
+        return classify(logits, classes, image.size, min_prob)
 
     return SimpleNamespace(version=version, source=source, predict=predict)
 

@@ -133,3 +133,27 @@ def test_require_real_without_any_model_raises(monkeypatch):
     monkeypatch.setenv("FIREWATCH_REQUIRE_REAL", "1")
     with pytest.raises(RuntimeError, match="no real 'detector' model"):
         model.load_model("detector")
+
+
+# --- decision thresholds (weak guesses count as normal) ------------------------
+def test_detector_drops_boxes_below_serving_threshold(tmp_path, monkeypatch):
+    root = _weights_dir(tmp_path, "detector", {"names": {"0": "smoke", "1": "fire"}, "imgsz": 640})
+    monkeypatch.setenv("FIREWATCH_WEIGHTS_DIR", str(root))
+    # 0.29 fire: above the 0.25 eval threshold, below the 0.40 serving default
+    monkeypatch.setattr(model, "_ort_session", lambda path: FakeSession(yolo_output([(320, 320, 64, 64, 0.0, 0.29)])))
+    assert model.load_model("detector").predict(Image.new("RGB", (640, 640))) == []
+    monkeypatch.setenv("FIREWATCH_CONF_DETECTOR", "0.25")
+    assert model.load_model("detector").predict(Image.new("RGB", (640, 640)))[0]["label"] == "fire"
+
+
+def test_baseline_unsure_guess_is_normal():
+    unsure = np.log(np.array([[0.30, 0.51, 0.19]]))  # smoke 0.51, as on a busy street photo
+    assert model.classify(unsure, model.BASELINE_CLASSES, (64, 64), min_prob=0.6) == []
+    assert model.classify(unsure, model.BASELINE_CLASSES, (64, 64))[0]["label"] == "smoke"
+
+
+def test_threshold_defaults_and_override(monkeypatch):
+    assert model.decision_threshold("detector") == 0.40
+    assert model.decision_threshold("baseline") == 0.60
+    monkeypatch.setenv("FIREWATCH_CONF_BASELINE", "0.8")
+    assert model.decision_threshold("baseline") == 0.8
