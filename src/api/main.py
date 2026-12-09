@@ -41,12 +41,16 @@ async def drift_loop(interval: int):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Load both models once at startup (so the first request is fast and load errors show in the
-    logs) and start the periodic drift check when DRIFT_INTERVAL_SECONDS > 0."""
+    logs) and start the periodic drift check when DRIFT_INTERVAL_SECONDS > 0.
+    With FIREWATCH_REQUIRE_REAL=1 a model that cannot be loaded stops the startup, so a deploy
+    without real weights fails visibly instead of serving placeholder predictions."""
     for name in MODEL_NAMES:
         try:
             get_model(name)
         except Exception:
             logger.exception("startup: could not load model %s", name)
+            if os.environ.get("FIREWATCH_REQUIRE_REAL") == "1":
+                raise
     task = None
     interval = int(os.environ.get("DRIFT_INTERVAL_SECONDS", "0") or 0)
     if interval > 0:
@@ -153,7 +157,14 @@ async def predict(
         raise HTTPException(status_code=400, detail="Not a valid image")
     detector = get_model(model)
     start = time.perf_counter()
-    detections = await run_in_threadpool(detector.predict, image)
+    with_scores = getattr(detector, "predict_with_scores", None)
+    if with_scores:
+        detections, scores = await run_in_threadpool(with_scores, image)
+    else:  # placeholder models: no raw scores, report the detections' own confidences
+        detections = await run_in_threadpool(detector.predict, image)
+        scores = {}
+        for d in detections:
+            scores[d["label"]] = max(scores.get(d["label"], 0.0), d["confidence"])
     seconds = time.perf_counter() - start
     ms = round(seconds * 1000, 1)
     label = image_label(detections)
@@ -187,4 +198,6 @@ async def predict(
         model_version=detector.version,
         model_name=model,
         alerted=alerted,
+        scores={k: round(float(v), 4) for k, v in scores.items()},
+        threshold=getattr(detector, "threshold", None),
     )

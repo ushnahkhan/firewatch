@@ -14,7 +14,7 @@ import torch.nn as nn
 from sklearn.metrics import f1_score
 
 from src.baseline.common import (CLASS_NAMES, build_model, flatten, load_params,
-                                 make_loader, mlflow_enabled, read_items, set_seed)
+                                 make_loader, mlflow_enabled, read_all_items, set_seed)
 
 
 def run_epoch(model, loader, criterion, optimizer, device, train):
@@ -47,10 +47,10 @@ def main():
 
     set_seed(p["seed"])
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    root, csv_path = Path(d["processed_dir"]), Path(d["processed_dir"]) / "baseline_labels.csv"
-    train_items = read_items(csv_path, root, "train", p["subset_fraction"], p["seed"])
-    val_items = read_items(csv_path, root, "val", p["subset_fraction"], p["seed"])
-    print(f"device={device} train={len(train_items)} val={len(val_items)}")
+    train_items = read_all_items(p, d, "train")
+    val_items = read_all_items(p, d, "val")
+    counts = {c: sum(1 for _, y in train_items if y == i) for i, c in enumerate(CLASS_NAMES)}
+    print(f"device={device} train={len(train_items)} {counts} val={len(val_items)}")
     train_loader, val_loader = make_loader(train_items, p, True), make_loader(val_items, p, False)
 
     model = build_model(True, p["freeze_backbone"]).to(device)
@@ -68,7 +68,8 @@ def main():
         import mlflow
         mlflow.set_experiment("firewatch-baseline")
         run = mlflow.start_run(run_name=p["run_name"])
-        mlflow.set_tags({"dataset": "dfire", "model": "mobilenet_v3_small", "stage": "train_baseline"})
+        dataset = "+".join(["dfire"] + [Path(e).name for e in p.get("extra_sources") or []])
+        mlflow.set_tags({"dataset": dataset, "model": "mobilenet_v3_small", "stage": "train_baseline"})
         mlflow.log_params(flatten(params))
 
     history, best_f1 = [], -1.0

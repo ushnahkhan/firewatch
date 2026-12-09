@@ -6,7 +6,7 @@ Image-level metrics use the same fire / smoke / normal labels for both models (m
 
 | Model | Accuracy | Precision | Recall | F1 | mAP@0.5 | mAP@0.5:0.95 | Inference (ms) |
 |---|---|---|---|---|---|---|---|
-| Baseline (MobileNetV3-small) | 0.769 | 0.775 | 0.798 | 0.772 | n/a | n/a | 24.9 |
+| Baseline (MobileNetV3-small) | 0.953 | 0.949 | 0.949 | 0.949 | n/a | n/a | 5.8 |
 | Detector (YOLO nano), image-level | 0.889 | 0.901 | 0.870 | 0.882 | 0.703 | 0.392 | 91.4 |
 
 Detector box-level: precision 0.716, recall 0.632, F1 0.671. Per class mAP@0.5: smoke 0.758, fire 0.649.
@@ -15,7 +15,7 @@ Detector box-level: precision 0.716, recall 0.632, F1 0.671. Per class mAP@0.5: 
 
 | Model | Accuracy | Precision | Recall | F1 | mAP@0.5 | mAP@0.5:0.95 | Inference (ms) |
 |---|---|---|---|---|---|---|---|
-| Baseline (MobileNetV3-small) | 0.820 | 0.831 | 0.817 | 0.824 | n/a | n/a | 25.6 |
+| Baseline (MobileNetV3-small) | 0.600 | 0.900 | 0.617 | 0.732 | n/a | n/a | 6.5 |
 | Detector (YOLO nano), image-level | 0.940 | 1.000 | 0.942 | 0.970 | 0.816 | 0.383 | 156.7 |
 
 Detector box-level: precision 0.762, recall 0.818, F1 0.789. Per class mAP@0.5: smoke 0.753, fire 0.880.

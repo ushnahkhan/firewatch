@@ -4,3 +4,7 @@
 /simuletic_stats.json
 /detector_eval_detector
 /detector_eval_detector_lr2e-3
+/baseline_train_baseline.json
+/baseline_cm_dfire_test_baseline.png
+/baseline_cm_simuletic_test_baseline.png
+/baseline_cm_hardneg_test_baseline.png

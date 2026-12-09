@@ -98,6 +98,27 @@ python -m src.baseline.register
 
 Hyperparameters (image size, batch size, epochs, learning rate, seed, augmentation) live in `params.yaml` under `baseline:`. Use `baseline.subset_fraction` (for example `0.1`) to develop on a subset; run `1.0` for the full data. Use `baseline.num_workers=0` if data loading errors on your machine.
 
+**Baseline v2: hard negatives.** v1 (10% of D-Fire, 2 epochs) labelled 34% of D-Fire's normal test images as fire or smoke. It also raised alarms on everyday photos: a lotus scored "fire 0.99" and a neon street "smoke". D-Fire's normal images are mostly plain outdoor and CCTV scenes, so warm colours alone were enough to say fire. v2 is trained on the full D-Fire train split for 10 epochs, with random-crop augmentation, plus about 5,000 extra **normal** images built by `prepare_hardneg` (`src/data/hardneg.py`, settings in `params.yaml` `data.hardneg`):
+
+- 20 images from each class of **Oxford Flowers102**, including lotus, marigold, sunflower and tiger lily (Oxford VGG, research use);
+- 100 images from each of 30 **Places365** scene categories (validation set, 256 px; MIT CSAIL, research and education use): sunsets and sky, neon streets and markets, and settings full of orange or red objects such as car showrooms, gas stations and candy stores. Categories that can contain real fire, smoke or steam (volcano, campsite, kitchens, sauna, hot spring, industrial area and others) are refused in the code.
+
+Each category is split 70/15/15 into train/val/test. `evaluate_baseline` adds a `hardneg_test` set and, for every set, a **false-alarm rate**: the share of truly normal images labelled fire or smoke. It is reported at argmax (`alarms_argmax`) and with the API's 0.60 threshold (`alarms_serving`). Train it on a Colab GPU with `notebooks/train_baseline_colab.ipynb`, which runs `dvc repro evaluate_baseline`, compares v1 and v2, registers v2 (`--model-dirs models/baseline`, alias `staging`), uploads the ONNX export and pushes to DVC. Don't let the register script compare v1 and v2 directly: v2's validation set includes the hard negatives, so the two validation F1 scores aren't comparable.
+
+v2 results (Colab T4 run, MLflow run `669adea1`, registry version `firewatch-baseline` v2, alias `staging`):
+
+| Test set | v1 | v2 |
+|---|---|---|
+| D-Fire test, macro-F1 | 0.772 | **0.949** |
+| D-Fire test, normal images called normal | 66.2% | **97.2%** |
+| D-Fire test, fire / smoke recall | 0.94 / 0.79 | 0.94 / 0.93 |
+| D-Fire test, false alarms at 0.60 | n/a | 2.2% |
+| hardneg test (756 flowers / scenes), false alarms at 0.60 | n/a | **0.8%** (6 images) |
+| Simuletic test (50 images), macro-F1 | 0.824 | 0.732 |
+| Simuletic test, fire recall | 0.83 | 0.53 |
+
+On Simuletic, v2 calls 14 of the 30 fire images normal (see Known limits).
+
 **Detector** (YOLOv8 nano; needs a GPU for the full data, see below):
 
 ```bash
@@ -144,11 +165,12 @@ Baseline rows are the registered run `baseline-v1` (macro averages; Simuletic ma
 
 - Simuletic is small and possibly staged or simulated: its test split is 50 images (30 fire, 20 smoke, no normal), so scores there are rough indications only.
 - Fog vs smoke confusion and night scenes are known weak spots and are not addressed here.
-- The baseline was trained on a 10% subset for 2 epochs on CPU to fit the time available; the settings are recorded in `params.yaml` and in each MLflow run. The two baseline configurations are within noise of each other.
+- Baseline v1 was trained on a 10% subset for 2 epochs on CPU; v2 (see "Baseline v2: hard negatives") replaces it.
+- Baseline v2 is worse than v1 on Simuletic fire: 14 of its 30 fire images are predicted normal (fire recall 0.83 to 0.53). Simuletic is small and possibly synthetic, but this suggests the hard negatives made v2 cautious about unusual-looking fire.
+- The baseline's 5.8 ms inference time in `reports/comparison.md` was measured in Colab, not on the same CPU as the detector's, so the two times are not comparable.
 - FIRESENSE was dropped (no bounding boxes).
 - The detector was trained for 15 epochs on a Colab T4 GPU (full D-Fire train split); it has not been tuned further. Smoke is its weakest class: on D-Fire test 199 of 1,186 smoke images are predicted as normal.
 - `dvc.lock` comes from the Linux (Colab) run. `.gitattributes` forces LF line endings so the hashes match on Windows too; outputs written by a pipeline run on Windows can still hash differently, so use Linux or Colab for `dvc repro`.
-- `train_baseline` and `evaluate_baseline` were run directly, not through `dvc repro`, so they are not in `dvc.lock` yet and `dvc status` lists them.
 
 ## Git workflow
 
@@ -180,7 +202,13 @@ FireWatch serves the registered models behind a FastAPI service with a small web
     pip install -r requirements-dev.txt
     python -m uvicorn src.api.main:app --port 8000
 
-Without MLflow credentials the API serves placeholder (stub) models and `/health` shows `"model_source": "stub"`. To serve the real models set `MLFLOW_TRACKING_URI`, `MLFLOW_TRACKING_USERNAME`, `MLFLOW_TRACKING_PASSWORD` (see Setup above) and also `pip install -r requirements-model.txt` (needs torch). To use weight files instead, set `FIREWATCH_WEIGHTS_DIR` to a folder holding `detector/best.pt` and `baseline/model.pt`.
+Without MLflow credentials the API serves placeholder (stub) models: their output is fixed (detector always "fire 0.90", baseline always "smoke 0.70") whatever the image, `/health` shows `"model_source": "stub"` and the upload page shows a yellow warning. To serve the real models, set `MLFLOW_TRACKING_URI`, `MLFLOW_TRACKING_USERNAME` and `MLFLOW_TRACKING_PASSWORD` (see Setup above) and `pip install -r requirements-serve.txt`. To use weight files instead, set `FIREWATCH_WEIGHTS_DIR` to a folder holding `detector/model.onnx` and `baseline/model.onnx`, each with its `meta.json` (`.pt` / `.pth` files also work if torch is installed).
+
+**Serving models (ONNX).** The API runs ONNX exports of both models on onnxruntime, without torch. The detector is about 12 MB and the baseline about 6 MB, and the whole service uses about 175 MB of RAM, so it fits on a 512 MB free instance. After registering a new model version, export it once (this needs `requirements-model.txt`, `onnxruntime` and the MLflow variables):
+
+    python -m src.tracking.export_onnx            # both models; --only detector, --out exported/, --no-upload
+
+The script picks the served version (alias `staging`, else the newest), checks that onnxruntime gives the same output as torch, and uploads `onnx/model.onnx` and `onnx/meta.json` to that version's MLflow run. The API downloads them at startup.
 
 ### Run the whole stack with Docker (one command)
 
@@ -200,7 +228,7 @@ Without MLflow credentials the API serves placeholder (stub) models and `/health
 | GET | `/` , `/history` | Upload page (model selector, alert banner), history page |
 | GET | `/health` | Status, model version and source (`mlflow`, `local` or `stub`) |
 | GET | `/models` | Available models (`baseline`, `detector`) |
-| POST | `/predict?model=detector` | Multipart upload with field `file`; returns label, boxes, confidence, latency |
+| POST | `/predict?model=detector` | Multipart upload with field `file`; returns label, boxes, confidence, latency, and `scores` (each class's raw score before the decision `threshold`, so a normal result shows how close it came) |
 | GET | `/api/history?limit=50` | Past detections as JSON |
 | GET | `/metrics` | Prometheus metrics |
 | GET | `/drift?trigger=false` | Run the Evidently drift check now; `trigger=true` also runs the retraining hook |
@@ -214,7 +242,10 @@ Example: `curl -F "file=@fire.png" "http://localhost:8000/predict?model=detector
 |---|---|---|
 | `MLFLOW_TRACKING_URI`, `_USERNAME`, `_PASSWORD` | unset | Where the registered models are loaded from |
 | `FIREWATCH_WEIGHTS_DIR` | unset | Load weights from this folder instead of MLflow |
-| `FIREWATCH_REQUIRE_REAL` | unset | `1` = fail at startup if the real model cannot be loaded (no stub fallback) |
+| `FIREWATCH_REQUIRE_REAL` | unset (Docker: `1`) | `1` = fail at startup if the real model cannot be loaded (no stub fallback) |
+| `FIREWATCH_THREADS` | `1` | onnxruntime threads per model |
+| `FIREWATCH_CONF_DETECTOR` | `0.40` | The detector's minimum box confidence; weaker boxes are dropped, so the image counts as normal (the offline evaluation used 0.25) |
+| `FIREWATCH_CONF_BASELINE` | `0.60` | The baseline's minimum fire/smoke probability; less certain guesses count as normal |
 | `ALERT_THRESHOLD` | `0.5` | Minimum confidence for an alert |
 | `ALERT_WEBHOOK_URL` | unset | Each alert is also POSTed here as JSON |
 | `FIREWATCH_DB` | `firewatch_history.db` | SQLite history (Docker: `/data/firewatch_history.db`) |
@@ -232,7 +263,14 @@ Example: `curl -F "file=@fire.png" "http://localhost:8000/predict?model=detector
 
 ### CI/CD
 
-`.github/workflows/ci.yml` on every push: ruff lint, 41 pytest tests, Docker build and `/health` smoke test; on `main` it also pushes `ghcr.io/ushnahkhan/firewatch` (tags `latest`, commit SHA) and deploys to the Hugging Face Space (needs the `HF_TOKEN` secret and `HF_SPACE` variable, see below).
+`.github/workflows/ci.yml` on every push: ruff lint, the pytest suite, Docker build and `/health` smoke test (placeholder models, since CI has no MLflow credentials); on `main` it also pushes `ghcr.io/ushnahkhan/firewatch` (tags `latest`, commit SHA) and deploys to the Hugging Face Space (needs the `HF_TOKEN` secret and `HF_SPACE` variable, see below).
+
+### Deploy on Render (free web service)
+
+1. Run `python -m src.tracking.export_onnx` once (see "Serving models" above), so that the registered runs hold `onnx/model.onnx`.
+2. Render service **Environment**: add `MLFLOW_TRACKING_URI` (`https://dagshub.com/ushnahkhan/firewatch.mlflow`), `MLFLOW_TRACKING_USERNAME` and `MLFLOW_TRACKING_PASSWORD` (a DagsHub token).
+3. The image sets `FIREWATCH_REQUIRE_REAL=1`. If the models cannot be loaded, the deploy fails and the reason is in the logs; the service never serves the placeholder models. Check `/health`: it should show `"model_source": "mlflow"` and a version ending in `-onnx`.
+4. Render deploys the branch set under **Settings > Build & Deploy > Branch** (normally `main`). To try a feature branch first, switch that setting or create a second service for the branch.
 
 ### Deploy for free on Hugging Face Spaces
 

@@ -1,10 +1,10 @@
 {
   "dfire_test": {
     "n_images": 4306,
-    "accuracy": 0.7693915466790525,
-    "precision": 0.7749505875948093,
-    "recall": 0.7975856141023083,
-    "f1": 0.7724696533096603,
+    "accuracy": 0.9533209475150952,
+    "precision": 0.9494129696414878,
+    "recall": 0.948827102558966,
+    "f1": 0.9490874712886607,
     "macro_over_classes": [
       "fire",
       "smoke",
@@ -12,64 +12,76 @@
     ],
     "per_class": {
       "fire": {
-        "precision": 0.7936507936507936,
-        "recall": 0.9417040358744395,
-        "f1-score": 0.8613617719442166,
+        "precision": 0.9590163934426229,
+        "recall": 0.9443946188340807,
+        "f1-score": 0.9516493447808405,
         "support": 1115.0
       },
       "smoke": {
-        "precision": 0.6019292604501608,
-        "recall": 0.7892074198988196,
-        "f1-score": 0.6829624224735498,
+        "precision": 0.9176372712146422,
+        "recall": 0.9300168634064081,
+        "f1-score": 0.923785594639866,
         "support": 1186.0
       },
       "normal": {
-        "precision": 0.9292717086834734,
-        "recall": 0.6618453865336659,
-        "f1-score": 0.7730847655112146,
+        "precision": 0.9715852442671984,
+        "recall": 0.972069825436409,
+        "f1-score": 0.9718274744452755,
         "support": 2005.0
       }
     },
     "confusion_matrix": [
       [
-        1050,
-        45,
-        20
+        1053,
+        52,
+        10
       ],
       [
-        169,
-        936,
-        81
+        36,
+        1103,
+        47
       ],
       [
-        104,
-        574,
-        1327
+        9,
+        47,
+        1949
       ]
     ],
-    "inference_ms": 24.93067699484527
+    "alarms_argmax": {
+      "threshold": 0.0,
+      "false_alarm_rate": 0.027930174563591023,
+      "fire_recall": 0.9443946188340807,
+      "smoke_recall": 0.9300168634064081
+    },
+    "alarms_serving": {
+      "threshold": 0.6,
+      "false_alarm_rate": 0.021945137157107233,
+      "fire_recall": 0.9363228699551569,
+      "smoke_recall": 0.9190556492411467
+    },
+    "inference_ms": 5.756813179978053
   },
   "simuletic_test": {
     "n_images": 50,
-    "accuracy": 0.82,
-    "precision": 0.8310344827586207,
-    "recall": 0.8166666666666667,
-    "f1": 0.823728813559322,
+    "accuracy": 0.6,
+    "precision": 0.9,
+    "recall": 0.6166666666666667,
+    "f1": 0.7317647058823529,
     "macro_over_classes": [
       "fire",
       "smoke"
     ],
     "per_class": {
       "fire": {
-        "precision": 0.8620689655172413,
-        "recall": 0.8333333333333334,
-        "f1-score": 0.847457627118644,
+        "precision": 0.8,
+        "recall": 0.5333333333333333,
+        "f1-score": 0.64,
         "support": 30.0
       },
       "smoke": {
-        "precision": 0.8,
-        "recall": 0.8,
-        "f1-score": 0.8,
+        "precision": 1.0,
+        "recall": 0.7,
+        "f1-score": 0.8235294117647058,
         "support": 20.0
       },
       "normal": {
@@ -81,14 +93,14 @@
     },
     "confusion_matrix": [
       [
-        25,
-        4,
-        1
+        16,
+        0,
+        14
       ],
       [
         4,
-        16,
-        0
+        14,
+        2
       ],
       [
         0,
@@ -96,6 +108,78 @@
         0
       ]
     ],
-    "inference_ms": 25.59056800790131
+    "alarms_argmax": {
+      "threshold": 0.0,
+      "false_alarm_rate": null,
+      "fire_recall": 0.5333333333333333,
+      "smoke_recall": 0.7
+    },
+    "alarms_serving": {
+      "threshold": 0.6,
+      "false_alarm_rate": null,
+      "fire_recall": 0.5333333333333333,
+      "smoke_recall": 0.65
+    },
+    "inference_ms": 6.463016340021568
+  },
+  "hardneg_test": {
+    "n_images": 756,
+    "accuracy": 0.9880952380952381,
+    "precision": 1.0,
+    "recall": 0.9880952380952381,
+    "f1": 0.9940119760479041,
+    "macro_over_classes": [
+      "normal"
+    ],
+    "per_class": {
+      "fire": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 0.0
+      },
+      "smoke": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 0.0
+      },
+      "normal": {
+        "precision": 1.0,
+        "recall": 0.9880952380952381,
+        "f1-score": 0.9940119760479041,
+        "support": 756.0
+      }
+    },
+    "confusion_matrix": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        3,
+        6,
+        747
+      ]
+    ],
+    "alarms_argmax": {
+      "threshold": 0.0,
+      "false_alarm_rate": 0.011904761904761904,
+      "fire_recall": null,
+      "smoke_recall": null
+    },
+    "alarms_serving": {
+      "threshold": 0.6,
+      "false_alarm_rate": 0.007936507936507936,
+      "fire_recall": null,
+      "smoke_recall": null
+    },
+    "inference_ms": 7.25708494004266
   }
 }

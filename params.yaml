@@ -8,24 +8,69 @@ data:
     val: 3099
     test: 4306
   simuletic_exclude: [fire_detected_var16_img3]
+  hardneg:                 # "normal" images that fool a colour-driven model (src/data/hardneg.py)
+    raw_dir: data/raw/hardneg
+    out_dir: data/processed/hardneg
+    seed: 42
+    split: [0.7, 0.15, 0.15]
+    flowers_per_class: 20  # Oxford Flowers102: 102 classes -> ~2,040 images
+    places_per_category: 100   # Places365 val (256 px) has 100 per category -> 3,000 images
+    places_categories:
+      # sunsets, warm skies and light
+      - sky
+      - beach
+      - coast
+      - ocean
+      - desert/sand
+      - field/wild
+      - wheat_field
+      - butte
+      - canyon
+      - badlands
+      # neon and city lights
+      - street
+      - downtown
+      - bazaar/outdoor
+      - market/outdoor
+      - shopfront
+      - amusement_arcade
+      - amusement_park
+      - movie_theater/indoor
+      - ticket_booth
+      - plaza
+      # orange / red objects
+      - auto_showroom
+      - raceway
+      - gas_station
+      - parking_lot
+      - candy_store
+      - toyshop
+      - florist_shop/indoor
+      - botanical_garden
+      - formal_garden
+      - bakery/shop
 baseline:
   img_size: 224
   batch_size: 32
-  epochs: 2
+  epochs: 10
   lr: 0.001
   weight_decay: 0.0001
   seed: 42
-  num_workers: 0
+  num_workers: 2
   freeze_backbone: false
-  subset_fraction: 0.1
-  run_name: baseline-v1
+  subset_fraction: 1.0     # share of D-Fire used (v1 used 0.1); extra sources are always used in full
+  run_name: baseline-v2-hardneg
   out_dir: models/baseline
+  extra_sources:           # more labelled images (same CSV format as D-Fire's baseline_labels.csv)
+    - data/processed/hardneg
   augment:
     hflip: true
-    color_jitter: 0.2
+    color_jitter: 0.2      # brightness/contrast/saturation only: hue shifts would recolour fire
+    random_crop: true      # RandomResizedCrop(scale 0.6-1), so framing does not give the source away
   eval_sets:
     - {name: dfire_test, root: data/processed/dfire, split: test}
     - {name: simuletic_test, root: data/processed/simuletic, split: test}
+    - {name: hardneg_test, root: data/processed/hardneg, split: test}
 detector:
   model: yolov8n.pt        # pretrained YOLOv8 nano (COCO), fine-tuned for smoke + fire boxes
   data: data/processed/data.yaml

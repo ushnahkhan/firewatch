@@ -47,7 +47,8 @@ jobs:
 
       - name: Smoke test the container
         run: |
-          docker run -d --name fw -p 8000:8000 firewatch:ci
+          # no MLflow credentials in CI: allow the placeholder models for this smoke test only
+          docker run -d --name fw -p 8000:8000 -e FIREWATCH_REQUIRE_REAL=0 firewatch:ci
           for i in $(seq 1 20); do
             if curl -fs http://localhost:8000/health; then
               echo
@@ -89,7 +90,7 @@ jobs:
             exit 0
           fi
           mkdir space
-          cp -r Dockerfile requirements-api.txt requirements-model.txt src space/
+          cp -r Dockerfile requirements-api.txt requirements-serve.txt src space/
           { printf -- '---\ntitle: FireWatch\nemoji: 🔥\nsdk: docker\napp_port: 8000\npinned: false\n---\n\n'; cat README.md; } > space/README.md
           cd space
           git init -q -b main

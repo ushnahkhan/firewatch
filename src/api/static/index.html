@@ -4,116 +4,426 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FireWatch</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f2b33'/%3E%3Cpath d='M16 6c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-4-1-6 1-9z' fill='%23e07b74'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; color: #222; }
-  nav a { margin-right: 1rem; color: #c0392b; text-decoration: none; font-weight: 600; }
-  h1 { margin-bottom: 0.2rem; }
-  .sub { color: #666; margin-top: 0; }
-  .note { color: #888; font-size: 0.85rem; }
-  .row { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin: 1rem 0; }
-  button { background: #c0392b; color: #fff; border: 0; padding: 0.6rem 1.2rem; border-radius: 6px; font-size: 1rem; cursor: pointer; }
-  button:disabled { opacity: 0.5; cursor: default; }
-  select { padding: 0.5rem; border-radius: 6px; border: 1px solid #ccc; font-size: 1rem; }
-  canvas { max-width: 100%; border: 1px solid #ccc; border-radius: 6px; background: #fafafa; }
-  #badge { display: inline-block; padding: 0.3rem 0.8rem; border-radius: 999px; font-weight: 600; background: #eee; }
-  #badge.fire { background: #c0392b; color: #fff; }
-  #badge.smoke { background: #7f8c8d; color: #fff; }
-  #badge.normal { background: #27ae60; color: #fff; }
-  #alert { display: none; background: #c0392b; color: #fff; padding: 0.7rem 1rem; border-radius: 6px; font-weight: 600; margin: 1rem 0; }
-  pre { background: #f4f4f4; padding: 0.8rem; border-radius: 6px; overflow-x: auto; }
+  :root {
+    --bg: #eef1f3;
+    --surface: #fbfcfc;
+    --ink: #1e2a32;
+    --muted: #5d6b75;
+    --faint: #8a969e;
+    --line: #d6dde2;
+    --accent: #2c5a63;
+    --accent-ink: #f3f7f7;
+    --stage: #1f2b33;
+    --fire: #b4474b;   --fire-bg: #f6e5e4;   --fire-box: #e07b74;
+    --smoke: #56627a;  --smoke-bg: #e6e9f0;  --smoke-box: #9fb2c8;
+    --normal: #3f7454; --normal-bg: #e2eee6;
+    --warn: #7d6420;   --warn-bg: #f5edd8;
+    --radius-lg: 14px;
+    --radius-sm: 8px;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 400 15px/1.55 "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+  /* header */
+  .top {
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+    max-width: 1180px; margin: 0 auto; padding: 1.1rem 1.5rem;
+  }
+  .brand { display: flex; align-items: baseline; gap: .75rem; text-decoration: none; }
+  .brand b { font-size: 1.2rem; font-weight: 600; letter-spacing: -.01em; }
+  .brand span { color: var(--muted); font-size: .88rem; }
+  nav { display: flex; gap: .25rem; }
+  nav a {
+    text-decoration: none; color: var(--muted); font-weight: 500; font-size: .92rem;
+    padding: .4rem .75rem; border-radius: 999px;
+  }
+  nav a:hover { color: var(--ink); background: rgba(30, 42, 50, .06); }
+  nav a[aria-current="page"] { color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+
+  main {
+    max-width: 1180px; margin: 0 auto; padding: .5rem 1.5rem 3rem;
+    display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 1.5rem; align-items: start;
+  }
+  @media (max-width: 920px) { main { grid-template-columns: 1fr; } }
+  @media (max-width: 560px) { .stage { min-height: 280px; padding: 20px; } .top { padding: 1rem; } main { padding: .25rem 1rem 2.5rem; } }
+
+  .notice {
+    grid-column: 1 / -1; display: none; padding: .75rem 1rem; border-radius: var(--radius-sm);
+    background: var(--warn-bg); color: var(--warn); font-weight: 500;
+  }
+
+  /* camera stage: the one bold element */
+  .stage {
+    position: relative; background: var(--stage); border-radius: var(--radius-lg);
+    min-height: 420px; display: grid; place-items: center; overflow: hidden; padding: 28px;
+  }
+  .stage::before, .stage::after {
+    content: ""; position: absolute; width: 26px; height: 26px; pointer-events: none;
+    border: 2px solid rgba(233, 239, 242, .35);
+  }
+  .stage::before { top: 14px; left: 14px; border-right: 0; border-bottom: 0; border-top-left-radius: 6px; }
+  .stage::after { bottom: 14px; right: 14px; border-left: 0; border-top: 0; border-bottom-right-radius: 6px; }
+  .stage.dragging { box-shadow: inset 0 0 0 2px rgba(159, 178, 200, .8); }
+  .stage canvas { display: none; max-width: 100%; max-height: 64vh; border-radius: 6px; }
+  .stage.has-image canvas { display: block; }
+  .stage.has-image .drop { display: none; }
+  .drop { text-align: center; color: #c9d3d9; }
+  .drop p { margin: .2rem 0; }
+  .drop .lead { font-size: 1.05rem; color: #eef3f5; font-weight: 500; }
+  .drop .hint { font-size: .85rem; color: #8fa0aa; }
+  .drop label {
+    display: inline-block; margin-top: .9rem; padding: .5rem 1rem; border-radius: 999px; cursor: pointer;
+    background: rgba(233, 239, 242, .1); color: #eef3f5; box-shadow: inset 0 0 0 1px rgba(233, 239, 242, .25);
+    font-weight: 500; font-size: .9rem;
+  }
+  .drop label:hover { background: rgba(233, 239, 242, .16); }
+  .caption {
+    position: absolute; left: 18px; bottom: 12px; right: 60px; color: #a9b7bf; font-size: .8rem;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: none;
+  }
+  .stage.has-image .caption { display: block; }
+  #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+  /* controls under the stage */
+  .controls { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-top: 1rem; }
+  .seg { display: inline-flex; background: var(--surface); border-radius: 999px; padding: 4px; box-shadow: inset 0 0 0 1px var(--line); }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg label { padding: .45rem 1rem; border-radius: 999px; cursor: pointer; font-size: .9rem; color: var(--muted); font-weight: 500; }
+  .seg label small { color: var(--faint); font-weight: 400; margin-left: .35rem; }
+  .seg input:checked + label { background: var(--ink); color: #f4f7f8; }
+  .seg input:checked + label small { color: #aeb9c0; }
+  .seg input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .actions { display: flex; gap: .6rem; align-items: center; }
+  .btn {
+    font: inherit; font-weight: 500; border: 0; cursor: pointer; border-radius: 999px; padding: .6rem 1.3rem;
+    background: var(--accent); color: var(--accent-ink);
+  }
+  .btn:hover { background: #244b53; }
+  .btn:disabled { opacity: .55; cursor: default; }
+  .btn.quiet { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+  .btn.quiet:hover { color: var(--ink); background: var(--surface); }
+  .model-note { color: var(--muted); font-size: .85rem; margin: .6rem 0 0; }
+
+  /* result panel */
+  .panel { background: var(--surface); border-radius: var(--radius-lg); box-shadow: inset 0 0 0 1px var(--line); padding: 1.4rem 1.4rem 1.2rem; }
+  .panel h2 { margin: 0; font-size: .85rem; font-weight: 500; color: var(--muted); }
+  .verdict { margin: .5rem 0 .25rem; font-size: 1.75rem; line-height: 1.2; font-weight: 600; letter-spacing: -.015em; }
+  .verdict.fire { color: var(--fire); }
+  .verdict.smoke { color: var(--smoke); }
+  .verdict.normal { color: var(--normal); }
+  .verdict.idle { color: var(--ink); font-size: 1.25rem; }
+  .summary { color: var(--muted); margin: 0 0 1rem; }
+  .scores { margin: 1rem 0 1.2rem; }
+  .scores-head { display: flex; justify-content: space-between; gap: 1rem; font-size: .82rem; color: var(--faint); margin-bottom: .45rem; }
+  .srow { display: grid; grid-template-columns: 4.4rem 1fr 3rem; align-items: center; gap: .7rem; padding: .3rem 0; font-size: .9rem; }
+  .srow .name { color: var(--ink); }
+  .track { position: relative; height: 8px; background: #e4e9ec; border-radius: 999px; }
+  .track i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 999px; transition: width .5s ease; }
+  .track i.fire { background: var(--fire); }
+  .track i.smoke { background: var(--smoke); }
+  .track i.normal { background: var(--normal); }
+  .track b { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); opacity: .4; }
+  .srow .val { text-align: right; font-weight: 600; }
+  .srow.quiet .name, .srow.quiet .val { color: var(--muted); font-weight: 400; }
+  .alert {
+    display: none; margin: 0 0 1rem; padding: .7rem .85rem; border-radius: var(--radius-sm);
+    background: var(--fire-bg); color: var(--fire); font-weight: 500; font-size: .92rem;
+  }
+  .regions { list-style: none; margin: 0 0 1.1rem; padding: 0; border-top: 1px solid var(--line); }
+  .regions li { display: flex; align-items: center; gap: .6rem; padding: .55rem 0; border-bottom: 1px solid var(--line); font-size: .92rem; }
+  .regions .sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .regions .what { flex: 1; }
+  .regions .where { color: var(--faint); font-size: .82rem; }
+  .regions .conf { font-weight: 600; min-width: 3.2rem; text-align: right; }
+  dl.details { display: grid; grid-template-columns: auto 1fr; gap: .3rem 1rem; margin: 0; font-size: .86rem; }
+  dl.details dt { color: var(--faint); }
+  dl.details dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+  .status { margin: .9rem 0 0; color: var(--muted); font-size: .86rem; min-height: 1.2em; }
+  .status.error { color: var(--fire); }
+  .progress { height: 3px; border-radius: 999px; background: #e4e9ec; overflow: hidden; margin-top: .9rem; display: none; }
+  .progress i { display: block; height: 100%; width: 35%; background: var(--accent); border-radius: 999px; animation: slide 1.1s ease-in-out infinite; }
+  .busy .progress { display: block; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+  .footnote { grid-column: 1 / -1; color: var(--faint); font-size: .82rem; margin: 0; }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    .track i { transition: none; }
+    .progress i { animation: none; width: 100%; opacity: .5; }
+  }
 </style>
 </head>
 <body>
-<nav><a href="/">Detect</a><a href="/history">History</a><a href="/drift/report">Drift report</a></nav>
-<h1>FireWatch</h1>
-<p class="sub">Upload an image to detect fire and smoke.</p>
-<p class="note">Prototype only. Not a certified safety system.</p>
-<div class="row">
-  <input type="file" id="file" accept="image/*">
-  <select id="model" title="Model">
-    <option value="detector">Detector (YOLO)</option>
-    <option value="baseline">Baseline (MobileNetV3)</option>
-  </select>
-  <button id="go">Detect</button>
-  <span id="badge">no result yet</span>
-</div>
-<div id="alert"></div>
-<p id="status"></p>
-<canvas id="canvas" width="640" height="360"></canvas>
-<h3>Raw response</h3>
-<pre id="out">-</pre>
-<script>
-const input = document.getElementById('file');
-const modelSel = document.getElementById('model');
-const btn = document.getElementById('go');
-const badge = document.getElementById('badge');
-const alertEl = document.getElementById('alert');
-const statusEl = document.getElementById('status');
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
-const out = document.getElementById('out');
-let img = null;
+<header class="top">
+  <a class="brand" href="/"><b>FireWatch</b><span>Fire and smoke detection for camera images</span></a>
+  <nav aria-label="Main">
+    <a href="/" aria-current="page">Check image</a>
+    <a href="/history">History</a>
+    <a href="/drift/report">Drift report</a>
+  </nav>
+</header>
 
-function resetResult() {
-  badge.textContent = 'no result yet';
-  badge.className = '';
-  alertEl.style.display = 'none';
+<main>
+  <div class="notice" id="stubwarn" role="status">Placeholder models are loaded, so results are fixed and not real predictions. Set the MLflow variables to load the trained models.</div>
+
+  <section aria-label="Image">
+    <div class="stage" id="stage">
+      <div class="drop">
+        <p class="lead">Drop a camera image here</p>
+        <p class="hint">JPG or PNG, any size</p>
+        <label for="file">Choose a file</label>
+      </div>
+      <canvas id="canvas" aria-label="Uploaded image with detected regions"></canvas>
+      <div class="caption" id="caption"></div>
+    </div>
+    <input type="file" id="file" accept="image/*">
+
+    <div class="controls">
+      <div class="seg" role="radiogroup" aria-label="Model">
+        <input type="radio" name="model" id="m-detector" value="detector" checked>
+        <label for="m-detector">Detector<small>YOLOv8</small></label>
+        <input type="radio" name="model" id="m-baseline" value="baseline">
+        <label for="m-baseline">Classifier<small>MobileNetV3</small></label>
+      </div>
+      <div class="actions">
+        <button class="btn quiet" id="change" type="button" hidden>Change image</button>
+        <button class="btn" id="go" type="button">Check image</button>
+      </div>
+    </div>
+    <p class="model-note" id="modelnote">The detector finds and outlines each fire or smoke region.</p>
+  </section>
+
+  <aside class="panel" id="panel" aria-live="polite">
+    <h2>Result</h2>
+    <p class="verdict idle" id="verdict">No image checked yet</p>
+    <p class="summary" id="summary">Choose an image and a model, then select Check image.</p>
+    <div class="alert" id="alert" role="alert"></div>
+    <div class="scores" id="scores" hidden>
+      <div class="scores-head"><span id="scoreshead">Model scores</span><span id="scorehint"></span></div>
+      <div id="scorerows"></div>
+    </div>
+    <ul class="regions" id="regions" hidden></ul>
+    <dl class="details" id="details" hidden></dl>
+    <div class="progress"><i></i></div>
+    <p class="status" id="status"></p>
+  </aside>
+
+  <p class="footnote">A prototype for a course project, not a certified safety system.</p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const input = $('file'), stage = $('stage'), canvas = $('canvas'), ctx = canvas.getContext('2d');
+const btn = $('go'), change = $('change'), panel = $('panel');
+const MODEL_INFO = {
+  detector: { name: 'Detector (YOLOv8)', note: 'The detector finds and outlines each fire or smoke region.' },
+  baseline: { name: 'Classifier (MobileNetV3)', note: 'The classifier gives one label for the whole image.' },
+};
+const LABEL = { fire: 'Fire', smoke: 'Smoke', normal: 'Normal' };
+const BOX = { fire: '#e07b74', smoke: '#9fb2c8' };
+let img = null, fileName = '', selectedFile = null;
+
+fetch('/health').then(r => r.json()).then(h => {
+  if (h.model_source === 'stub') $('stubwarn').style.display = 'block';
+}).catch(() => {});
+
+function selectedModel() { return document.querySelector('input[name="model"]:checked').value; }
+document.querySelectorAll('input[name="model"]').forEach(r => r.addEventListener('change', () => {
+  $('modelnote').textContent = MODEL_INFO[selectedModel()].note;
+  if (img) resetResult('Select Check image to run the ' + (selectedModel() === 'detector' ? 'detector' : 'classifier') + '.');
+}));
+
+function resetResult(message) {
+  const v = $('verdict');
+  v.className = 'verdict idle';
+  v.textContent = img ? 'Ready to check' : 'No image checked yet';
+  $('summary').textContent = message || 'Choose an image and a model, then select Check image.';
+  ['scores', 'regions', 'details'].forEach(id => $(id).hidden = true);
+  $('alert').style.display = 'none';
+  setStatus('');
 }
 
-input.addEventListener('change', () => {
-  const f = input.files[0];
-  if (!f) return;
-  img = new Image();
-  img.onload = () => {
-    canvas.width = img.width;
-    canvas.height = img.height;
-    ctx.drawImage(img, 0, 0);
+function setStatus(text, isError) {
+  $('status').textContent = text;
+  $('status').className = 'status' + (isError ? ' error' : '');
+}
+
+function drawImage() {
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  ctx.drawImage(img, 0, 0);
+}
+
+function loadFile(f) {
+  if (!f || !f.type.startsWith('image/')) { setStatus('That file is not an image. Choose a JPG or PNG.', true); return; }
+  fileName = f.name;
+  const next = new Image();
+  next.onload = () => {
+    img = next;
+    drawImage();
+    stage.classList.add('has-image');
+    change.hidden = false;
+    $('caption').textContent = f.name + ', ' + img.naturalWidth + ' × ' + img.naturalHeight;
+    resetResult('Select Check image to run the ' + (selectedModel() === 'detector' ? 'detector' : 'classifier') + '.');
   };
-  img.src = URL.createObjectURL(f);
-  resetResult();
-});
+  next.src = URL.createObjectURL(f);
+  selectedFile = f;
+}
+
+input.addEventListener('change', () => loadFile(input.files[0]));
+change.addEventListener('click', () => input.click());
+['dragenter', 'dragover'].forEach(e => stage.addEventListener(e, ev => { ev.preventDefault(); stage.classList.add('dragging'); }));
+['dragleave', 'drop'].forEach(e => stage.addEventListener(e, ev => { ev.preventDefault(); stage.classList.remove('dragging'); }));
+stage.addEventListener('drop', ev => loadFile(ev.dataTransfer.files[0]));
+
+function drawBoxes(detections) {
+  drawImage();
+  const s = Math.max(img.naturalWidth, img.naturalHeight);
+  const lw = Math.max(2, s / 320), fs = Math.max(13, s / 48), pad = fs * 0.35;
+  ctx.lineWidth = lw;
+  ctx.font = '600 ' + fs + 'px "IBM Plex Sans", system-ui, sans-serif';
+  for (const d of detections) {
+    const [x1, y1, x2, y2] = d.box;
+    const color = BOX[d.label] || '#c9d3d9';
+    ctx.strokeStyle = color;
+    ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    const text = LABEL[d.label] + ' ' + Math.round(d.confidence * 100) + '%';
+    const tw = ctx.measureText(text).width + pad * 2, th = fs + pad * 1.4;
+    const ty = y1 - th >= 0 ? y1 - th : y1;
+    ctx.fillStyle = color;
+    ctx.fillRect(x1 - lw / 2, ty, tw, th);
+    ctx.fillStyle = '#1e2a32';
+    ctx.fillText(text, x1 + pad - lw / 2, ty + fs + pad * 0.35);
+  }
+}
+
+function renderScores(scores, threshold, isDetector, label) {
+  const keys = ['fire', 'smoke', 'normal'].filter(k => k in scores);
+  const box = $('scores'), rows = $('scorerows');
+  rows.innerHTML = '';
+  if (!keys.length) { box.hidden = true; return; }
+  $('scoreshead').textContent = isDetector ? 'Highest region score' : 'Whole-image probability';
+  $('scorehint').textContent = threshold !== null ? 'Flagged from ' + Math.round(threshold * 100) + '%' : '';
+  const fills = [];
+  keys.forEach(k => {
+    const v = Math.max(0, Math.min(1, scores[k]));
+    const row = document.createElement('div');
+    row.className = 'srow' + (k === label ? '' : ' quiet');
+    row.innerHTML = '<span class="name"></span><span class="track"><i></i></span><span class="val"></span>';
+    row.querySelector('.name').textContent = LABEL[k];
+    row.querySelector('.val').textContent = (v < 0.01 && v > 0 ? '<1' : Math.round(v * 100)) + '%';
+    const fill = row.querySelector('i');
+    fill.className = k;
+    fills.push([fill, v]);
+    if (threshold !== null && k !== 'normal') {
+      const tick = document.createElement('b');
+      tick.style.left = Math.round(threshold * 100) + '%';
+      tick.title = 'Threshold ' + Math.round(threshold * 100) + '%';
+      row.querySelector('.track').appendChild(tick);
+    }
+    row.setAttribute('aria-label', LABEL[k] + ' score ' + Math.round(v * 100) + ' percent');
+    rows.appendChild(row);
+  });
+  box.hidden = false;
+  requestAnimationFrame(() => fills.forEach(([f, v]) => { f.style.width = (v * 100) + '%'; }));
+}
+
+function showResult(data) {
+  const label = data.image_label, dets = data.detections || [];
+  const isDetector = data.model_name === 'detector';
+  const v = $('verdict');
+  v.className = 'verdict ' + label;
+  v.textContent = label === 'normal' ? 'No fire or smoke' : LABEL[label] + ' detected';
+
+  const scores = data.scores || {};
+  const pct = v => Math.round(v * 100) + '%';
+  const threshold = typeof data.threshold === 'number' ? data.threshold : null;
+  const closest = ['fire', 'smoke'].filter(k => k in scores).sort((a, b) => scores[b] - scores[a])[0];
+  let summary;
+  if (label === 'normal') {
+    summary = isDetector ? 'The detector found no fire or smoke region' + (threshold !== null ? ' at or above ' + pct(threshold) : '') + '.'
+                         : 'The classifier labels this image as normal.';
+    if (closest && scores[closest] < 0.01) summary += ' Fire and smoke both scored under 1%.';
+    else if (closest) summary += ' The closest call was ' + closest + ' at ' + pct(scores[closest]) + '.';
+  } else if (isDetector) {
+    const counts = dets.reduce((c, d) => (c[d.label] = (c[d.label] || 0) + 1, c), {});
+    summary = 'Found ' + Object.entries(counts).map(([k, n]) => n + ' ' + k + ' region' + (n > 1 ? 's' : '')).join(' and ') + '.';
+  } else {
+    summary = 'The classifier labels the whole image as ' + label + '.';
+  }
+  $('summary').textContent = summary;
+
+  renderScores(scores, threshold, isDetector, label);
+
+  $('alert').style.display = data.alerted ? 'block' : 'none';
+  $('alert').textContent = data.alerted ? 'Alert raised and logged for this ' + label + ' detection.' : '';
+
+  const list = $('regions');
+  list.innerHTML = '';
+  if (isDetector && dets.length) {
+    dets.slice().sort((a, b) => b.confidence - a.confidence).forEach(d => {
+      const [x1, y1, x2, y2] = d.box;
+      const li = document.createElement('li');
+      li.innerHTML = '<span class="sw"></span><span class="what"></span><span class="where"></span><span class="conf"></span>';
+      li.querySelector('.sw').style.background = BOX[d.label];
+      li.querySelector('.what').textContent = LABEL[d.label];
+      li.querySelector('.where').textContent = Math.round(x2 - x1) + ' × ' + Math.round(y2 - y1) + ' px';
+      li.querySelector('.conf').textContent = Math.round(d.confidence * 100) + '%';
+      list.appendChild(li);
+    });
+    list.hidden = false;
+  } else {
+    list.hidden = true;
+  }
+
+  const details = $('details');
+  details.innerHTML = '';
+  [['Model', MODEL_INFO[data.model_name] ? MODEL_INFO[data.model_name].name : data.model_name],
+   ['Version', data.model_version],
+   ['Inference', data.inference_ms + ' ms'],
+   ['Image', fileName]].forEach(([k, val]) => {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = k; dd.textContent = val;
+    details.append(dt, dd);
+  });
+  details.hidden = false;
+
+  if (isDetector) drawBoxes(dets); else drawImage();
+}
 
 btn.addEventListener('click', async () => {
-  const f = input.files[0];
-  if (!f) { statusEl.textContent = 'Choose an image first.'; return; }
+  if (!selectedFile) { setStatus('Choose an image first.', true); input.click(); return; }
   btn.disabled = true;
-  statusEl.textContent = 'Running detection...';
+  panel.classList.add('busy');
+  setStatus('Checking the image. If the service has been idle, the first check can take up to a minute.');
   const fd = new FormData();
-  fd.append('file', f);
+  fd.append('file', selectedFile);
   try {
-    const r = await fetch('/predict?model=' + encodeURIComponent(modelSel.value), { method: 'POST', body: fd });
-    const data = await r.json();
+    const r = await fetch('/predict?model=' + encodeURIComponent(selectedModel()), { method: 'POST', body: fd });
+    const data = await r.json().catch(() => ({}));
     if (!r.ok) {
-      statusEl.textContent = 'Error: ' + (data.detail || r.status);
       resetResult();
+      setStatus('The check failed: ' + (data.detail || ('server returned ' + r.status)) + '.', true);
       return;
     }
-    out.textContent = JSON.stringify(data, null, 2);
-    badge.textContent = data.image_label.toUpperCase();
-    badge.className = data.image_label;
-    if (data.alerted) {
-      alertEl.textContent = 'ALERT: ' + data.image_label.toUpperCase() + ' detected by ' + data.model_name + ' model';
-      alertEl.style.display = 'block';
-    } else {
-      alertEl.style.display = 'none';
-    }
-    statusEl.textContent = 'Done in ' + data.inference_ms + ' ms (' + data.model_name + ', ' + data.model_version + ')';
-    ctx.drawImage(img, 0, 0);
-    const lw = Math.max(2, img.width / 200);
-    ctx.lineWidth = lw;
-    ctx.font = Math.max(14, img.width / 40) + 'px sans-serif';
-    for (const d of data.detections) {
-      const [x1, y1, x2, y2] = d.box;
-      const color = d.label === 'fire' ? '#e74c3c' : '#95a5a6';
-      ctx.strokeStyle = color;
-      ctx.fillStyle = color;
-      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-      ctx.fillText(d.label + ' ' + d.confidence.toFixed(2), x1 + 4, Math.max(y1 - 6, 16));
-    }
+    showResult(data);
+    setStatus('');
   } catch (e) {
-    statusEl.textContent = 'Request failed: ' + e;
+    setStatus('Could not reach the server. Check your connection and try again.', true);
   } finally {
     btn.disabled = false;
+    panel.classList.remove('busy');
   }
 });
 </script>
