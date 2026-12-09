@@ -1,7 +1,9 @@
 """Model loading for the API.
 
 Interface the rest of the app relies on:
-    load_model(name) -> object with .version, .source and .predict(PIL.Image) -> list[dict]
+    load_model(name) -> object with .version, .source and .predict(PIL.Image) -> list[dict].
+    Real models also have .threshold and .predict_with_scores(image) -> (detections, scores), where
+    scores holds each class's raw score before the decision threshold (shown for "normal" results).
     each dict: {"label": "fire"|"smoke", "confidence": float, "box": [x1,y1,x2,y2]}
 
 Where the weights come from (first match wins):
@@ -138,21 +140,30 @@ def _mlflow_weights(name: str):
 
 
 # ---------------------------------------------------------------- real models
+def _served(version: str, source: str, predict_with_scores, threshold: float):
+    """Model object: predict() for detections only, predict_with_scores() for (detections, scores)."""
+    return SimpleNamespace(version=version, source=source, threshold=threshold,
+                           predict=lambda image: predict_with_scores(image)[0],
+                           predict_with_scores=predict_with_scores)
+
+
 def _build_detector(path: Path, version: str, source: str):
     from ultralytics import YOLO
 
     yolo = YOLO(str(path))
     min_conf = decision_threshold("detector")
 
-    def predict(image):
-        res = yolo.predict(image, conf=min_conf, imgsz=640, verbose=False)[0]
-        out = []
+    def predict_with_scores(image):
+        res = yolo.predict(image, conf=0.001, imgsz=640, verbose=False)[0]
+        out, peaks = [], {name: 0.0 for name in yolo.names.values()}
         for cls, conf, box in zip(res.boxes.cls.tolist(), res.boxes.conf.tolist(), res.boxes.xyxy.tolist()):
-            out.append({"label": yolo.names[int(cls)], "confidence": float(conf),
-                        "box": [float(v) for v in box]})
-        return out
+            label = yolo.names[int(cls)]
+            peaks[label] = max(peaks[label], float(conf))
+            if conf >= min_conf:
+                out.append({"label": label, "confidence": float(conf), "box": [float(v) for v in box]})
+        return out, peaks
 
-    return SimpleNamespace(version=version, source=source, predict=predict)
+    return _served(version, source, predict_with_scores, min_conf)
 
 
 def _build_baseline(path: Path, version: str, source: str):
@@ -172,12 +183,13 @@ def _build_baseline(path: Path, version: str, source: str):
                              transforms.Normalize(MEAN, STD)])
     min_prob = decision_threshold("baseline")
 
-    def predict(image):
+    def predict_with_scores(image):
         with torch.no_grad():
             logits = model(tf(image).unsqueeze(0)).numpy()
-        return classify(logits, BASELINE_CLASSES, image.size, min_prob)
+        return (classify(logits, BASELINE_CLASSES, image.size, min_prob),
+                class_probs(logits, BASELINE_CLASSES))
 
-    return SimpleNamespace(version=version, source=source, predict=predict)
+    return _served(version, source, predict_with_scores, min_prob)
 
 
 # ---------------------------------------------------------------- ONNX models (no torch)
@@ -257,6 +269,12 @@ def decode_yolo(output: np.ndarray, names: dict, scale: float, pad: tuple, image
     return sorted(out, key=lambda d: d["confidence"], reverse=True)
 
 
+def class_peaks(output: np.ndarray, names: dict) -> dict:
+    """Highest score each class reaches anywhere in the image, before any threshold."""
+    cls_scores = output[0].T[:, 4:]
+    return {names[i]: float(cls_scores[:, i].max()) for i in range(cls_scores.shape[1])}
+
+
 def _build_detector_onnx(path: Path, version: str, source: str):
     meta = _read_meta(path)
     names = {int(k): v for k, v in meta.get("names", {"0": "smoke", "1": "fire"}).items()}
@@ -265,12 +283,12 @@ def _build_detector_onnx(path: Path, version: str, source: str):
     sess = _ort_session(path)
     input_name = sess.get_inputs()[0].name
 
-    def predict(image):
+    def predict_with_scores(image):
         x, scale, pad = letterbox(image, size)
         output = sess.run(None, {input_name: x})[0]
-        return decode_yolo(output, names, scale, pad, image.size, conf=conf)
+        return decode_yolo(output, names, scale, pad, image.size, conf=conf), class_peaks(output, names)
 
-    return SimpleNamespace(version=version, source=source, predict=predict)
+    return _served(version, source, predict_with_scores, conf)
 
 
 def classifier_input(image, size: int = 224, mean=MEAN, std=STD) -> np.ndarray:
@@ -281,11 +299,17 @@ def classifier_input(image, size: int = 224, mean=MEAN, std=STD) -> np.ndarray:
     return x.transpose(2, 0, 1)[None].astype(np.float32)
 
 
-def classify(logits: np.ndarray, classes: list[str], image_size: tuple, min_prob: float = 0.0) -> list[dict]:
-    """Softmax + argmax; "normal", or a fire/smoke guess below min_prob, gives no detection."""
+def class_probs(logits: np.ndarray, classes: list[str]) -> dict:
+    """Softmax probability of every class."""
     z = logits.reshape(-1).astype(np.float64)
     probs = np.exp(z - z.max())
     probs /= probs.sum()
+    return {c: float(p) for c, p in zip(classes, probs)}
+
+
+def classify(logits: np.ndarray, classes: list[str], image_size: tuple, min_prob: float = 0.0) -> list[dict]:
+    """Softmax + argmax; "normal", or a fire/smoke guess below min_prob, gives no detection."""
+    probs = np.array(list(class_probs(logits, classes).values()))
     idx = int(probs.argmax())
     if classes[idx] == "normal" or probs[idx] < min_prob:
         return []
@@ -302,11 +326,11 @@ def _build_baseline_onnx(path: Path, version: str, source: str):
     sess = _ort_session(path)
     input_name = sess.get_inputs()[0].name
 
-    def predict(image):
+    def predict_with_scores(image):
         logits = sess.run(None, {input_name: classifier_input(image, size, mean, std)})[0]
-        return classify(logits, classes, image.size, min_prob)
+        return classify(logits, classes, image.size, min_prob), class_probs(logits, classes)
 
-    return SimpleNamespace(version=version, source=source, predict=predict)
+    return _served(version, source, predict_with_scores, min_prob)
 
 
 # ---------------------------------------------------------------- public

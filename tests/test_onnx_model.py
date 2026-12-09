@@ -157,3 +157,41 @@ def test_threshold_defaults_and_override(monkeypatch):
     assert model.decision_threshold("baseline") == 0.60
     monkeypatch.setenv("FIREWATCH_CONF_BASELINE", "0.8")
     assert model.decision_threshold("baseline") == 0.8
+
+
+# --- raw scores behind a "normal" result ----------------------------------------
+def test_detector_reports_peak_scores_even_when_image_is_normal(tmp_path, monkeypatch):
+    root = _weights_dir(tmp_path, "detector", {"names": {"0": "smoke", "1": "fire"}, "imgsz": 640})
+    monkeypatch.setenv("FIREWATCH_WEIGHTS_DIR", str(root))
+    rows = [(320, 320, 64, 64, 0.0, 0.29), (100, 100, 40, 40, 0.12, 0.0)]
+    monkeypatch.setattr(model, "_ort_session", lambda path: FakeSession(yolo_output(rows)))
+    m = model.load_model("detector")
+    detections, scores = m.predict_with_scores(Image.new("RGB", (640, 640)))
+    assert detections == []  # both below the 0.40 serving threshold
+    assert scores == pytest.approx({"smoke": 0.12, "fire": 0.29})
+    assert m.threshold == 0.40
+
+
+def test_baseline_reports_all_class_probabilities():
+    probs = model.class_probs(np.log(np.array([[0.30, 0.51, 0.19]])), model.BASELINE_CLASSES)
+    assert probs == pytest.approx({"fire": 0.30, "smoke": 0.51, "normal": 0.19})
+
+
+def test_predict_response_carries_scores_and_threshold(monkeypatch):
+    import io
+
+    from fastapi.testclient import TestClient
+
+    from src.api import main
+
+    fake = SimpleNamespace(version="fake-1", source="local", threshold=0.6,
+                           predict_with_scores=lambda image: ([], {"fire": 0.2, "smoke": 0.1, "normal": 0.7}))
+    monkeypatch.setitem(main._models, "baseline", fake)
+    buf = io.BytesIO()
+    Image.new("RGB", (32, 32)).save(buf, "PNG")
+    r = TestClient(main.app).post("/predict?model=baseline", files={"file": ("x.png", buf.getvalue(), "image/png")})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["image_label"] == "normal"
+    assert body["scores"] == {"fire": 0.2, "smoke": 0.1, "normal": 0.7}
+    assert body["threshold"] == 0.6

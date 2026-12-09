@@ -14,3 +14,7 @@ class PredictResponse(BaseModel):
     model_version: str
     model_name: str = "detector"  # baseline | detector
     alerted: bool = False
+    # raw score per class before the decision threshold (detector: best region score per class;
+    # baseline: softmax probability), so a "normal" result still shows how close it came
+    scores: dict[str, float] = {}
+    threshold: float | None = None

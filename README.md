@@ -228,7 +228,7 @@ The script picks the served version (alias `staging`, else the newest), checks t
 | GET | `/` , `/history` | Upload page (model selector, alert banner), history page |
 | GET | `/health` | Status, model version and source (`mlflow`, `local` or `stub`) |
 | GET | `/models` | Available models (`baseline`, `detector`) |
-| POST | `/predict?model=detector` | Multipart upload with field `file`; returns label, boxes, confidence, latency |
+| POST | `/predict?model=detector` | Multipart upload with field `file`; returns label, boxes, confidence, latency, and `scores` (each class's raw score before the decision `threshold`, so a normal result shows how close it came) |
 | GET | `/api/history?limit=50` | Past detections as JSON |
 | GET | `/metrics` | Prometheus metrics |
 | GET | `/drift?trigger=false` | Run the Evidently drift check now; `trigger=true` also runs the retraining hook |

@@ -157,7 +157,14 @@ async def predict(
         raise HTTPException(status_code=400, detail="Not a valid image")
     detector = get_model(model)
     start = time.perf_counter()
-    detections = await run_in_threadpool(detector.predict, image)
+    with_scores = getattr(detector, "predict_with_scores", None)
+    if with_scores:
+        detections, scores = await run_in_threadpool(with_scores, image)
+    else:  # placeholder models: no raw scores, report the detections' own confidences
+        detections = await run_in_threadpool(detector.predict, image)
+        scores = {}
+        for d in detections:
+            scores[d["label"]] = max(scores.get(d["label"], 0.0), d["confidence"])
     seconds = time.perf_counter() - start
     ms = round(seconds * 1000, 1)
     label = image_label(detections)
@@ -191,4 +198,6 @@ async def predict(
         model_version=detector.version,
         model_name=model,
         alerted=alerted,
+        scores={k: round(float(v), 4) for k, v in scores.items()},
+        threshold=getattr(detector, "threshold", None),
     )

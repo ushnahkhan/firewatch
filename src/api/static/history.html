@@ -3,64 +3,180 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FireWatch - History</title>
+<title>FireWatch history</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f2b33'/%3E%3Cpath d='M16 6c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-4-1-6 1-9z' fill='%23e07b74'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; color: #222; }
-  nav a { margin-right: 1rem; color: #c0392b; text-decoration: none; font-weight: 600; }
-  h1 { margin-bottom: 0.2rem; }
-  .sub { color: #666; margin-top: 0; }
-  table { border-collapse: collapse; width: 100%; margin-top: 1rem; font-size: 0.92rem; }
-  th, td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid #e3e3e3; }
-  th { background: #f4f4f4; }
-  .fire { color: #c0392b; font-weight: 600; }
-  .smoke { color: #7f8c8d; font-weight: 600; }
-  .normal { color: #27ae60; font-weight: 600; }
-  .alerted { background: #fdecea; }
+  :root {
+    --bg: #eef1f3; --surface: #fbfcfc; --ink: #1e2a32; --muted: #5d6b75; --faint: #8a969e; --line: #d6dde2;
+    --accent: #2c5a63;
+    --fire: #b4474b;   --fire-bg: #f6e5e4;
+    --smoke: #56627a;  --smoke-bg: #e6e9f0;
+    --normal: #3f7454; --normal-bg: #e2eee6;
+    --radius-lg: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 400 15px/1.55 "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .top {
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+    max-width: 1180px; margin: 0 auto; padding: 1.1rem 1.5rem;
+  }
+  .brand { display: flex; align-items: baseline; gap: .75rem; text-decoration: none; }
+  .brand b { font-size: 1.2rem; font-weight: 600; letter-spacing: -.01em; }
+  .brand span { color: var(--muted); font-size: .88rem; }
+  nav { display: flex; gap: .25rem; }
+  nav a { text-decoration: none; color: var(--muted); font-weight: 500; font-size: .92rem; padding: .4rem .75rem; border-radius: 999px; }
+  nav a:hover { color: var(--ink); background: rgba(30, 42, 50, .06); }
+  nav a[aria-current="page"] { color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+
+  main { max-width: 1180px; margin: 0 auto; padding: .5rem 1.5rem 3rem; }
+  .head { display: flex; align-items: end; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+  h1 { margin: 0; font-size: 1.6rem; font-weight: 600; letter-spacing: -.015em; }
+  .sub { margin: .2rem 0 0; color: var(--muted); }
+  .counts { display: flex; gap: .5rem; flex-wrap: wrap; }
+  .count { padding: .35rem .8rem; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-size: .88rem; color: var(--muted); }
+  .count b { color: var(--ink); font-weight: 600; margin-right: .25rem; }
+
+  .table-wrap { background: var(--surface); border-radius: var(--radius-lg); box-shadow: inset 0 0 0 1px var(--line); overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; min-width: 760px; }
+  th { text-align: left; font-weight: 500; color: var(--faint); font-size: .82rem; padding: .85rem 1rem .6rem; border-bottom: 1px solid var(--line); }
+  td { padding: .7rem 1rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  td.file { max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  td.num, th.num { text-align: right; }
+  td.time { color: var(--muted); white-space: nowrap; }
+  tr.alerted td:first-child { box-shadow: inset 3px 0 0 var(--fire); }
+  .pill { display: inline-flex; align-items: center; gap: .4rem; padding: .15rem .6rem; border-radius: 999px; font-weight: 500; font-size: .84rem; }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .pill.fire { color: var(--fire); background: var(--fire-bg); }
+  .pill.smoke { color: var(--smoke); background: var(--smoke-bg); }
+  .pill.normal { color: var(--normal); background: var(--normal-bg); }
+  .conf { display: flex; align-items: center; gap: .6rem; min-width: 140px; }
+  .conf .bar { flex: 1; height: 6px; background: #e4e9ec; border-radius: 999px; overflow: hidden; }
+  .conf .bar i { display: block; height: 100%; background: var(--faint); border-radius: 999px; }
+  .conf .bar i.fire { background: var(--fire); }
+  .conf .bar i.smoke { background: var(--smoke); }
+  .conf span { width: 2.6rem; text-align: right; }
+  .alert-tag { color: var(--fire); font-weight: 500; }
+  .muted { color: var(--faint); }
+  .empty { padding: 3rem 1rem; text-align: center; color: var(--muted); }
+  .empty a { color: var(--accent); font-weight: 500; }
+  .legend { color: var(--faint); font-size: .82rem; margin: .8rem 0 0; }
 </style>
 </head>
 <body>
-<nav><a href="/">Detect</a><a href="/history">History</a><a href="/drift/report">Drift report</a></nav>
-<h1>Detection history</h1>
-<p class="sub">The 50 most recent detections, newest first.</p>
-<table>
-  <thead>
-    <tr><th>Time (UTC)</th><th>File</th><th>Model</th><th>Result</th><th>Top conf.</th><th>Boxes</th><th>ms</th><th>Alert</th></tr>
-  </thead>
-  <tbody id="rows"></tbody>
-</table>
-<p id="empty"></p>
+<header class="top">
+  <a class="brand" href="/"><b>FireWatch</b><span>Fire and smoke detection for camera images</span></a>
+  <nav aria-label="Main">
+    <a href="/">Check image</a>
+    <a href="/history" aria-current="page">History</a>
+    <a href="/drift/report">Drift report</a>
+  </nav>
+</header>
+
+<main>
+  <div class="head">
+    <div>
+      <h1>Detection history</h1>
+      <p class="sub">The 50 most recent checks, newest first. Times are shown in your time zone.</p>
+    </div>
+    <div class="counts" id="counts"></div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Time</th><th>Image</th><th>Model</th><th>Result</th><th>Confidence</th><th class="num">Regions</th><th class="num">Inference</th><th>Alert</th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="empty" id="empty" hidden></div>
+  </div>
+  <p class="legend">Rows with a rose edge raised an alert. History restarts when the hosted service restarts.</p>
+</main>
+
 <script>
+const LABEL = { fire: 'Fire', smoke: 'Smoke', normal: 'Normal' };
+const MODEL = { detector: 'Detector', baseline: 'Classifier' };
+const fmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+function cell(tr, content, cls) {
+  const td = document.createElement('td');
+  if (cls) td.className = cls;
+  if (content instanceof Node) td.appendChild(content); else td.textContent = content;
+  tr.appendChild(td);
+  return td;
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
 fetch('/api/history?limit=50')
   .then(r => r.json())
   .then(items => {
     const body = document.getElementById('rows');
+    const empty = document.getElementById('empty');
     if (!items.length) {
-      document.getElementById('empty').textContent = 'No detections yet. Run one on the Detect page.';
+      empty.hidden = false;
+      empty.innerHTML = 'No checks yet. <a href="/">Check an image</a> and it will appear here.';
       return;
     }
+    const tally = { fire: 0, smoke: 0, normal: 0 };
+    let alerts = 0;
     for (const it of items) {
+      tally[it.image_label] = (tally[it.image_label] || 0) + 1;
+      if (it.alerted) alerts++;
       const tr = document.createElement('tr');
       if (it.alerted) tr.className = 'alerted';
-      const cells = [
-        it.created_at.replace('T', ' ').slice(0, 19),
-        it.filename || '-',
-        it.model_name,
-        it.image_label,
-        it.top_confidence.toFixed(2),
-        it.n_detections,
-        it.inference_ms,
-        it.alerted ? 'YES' : '-'
-      ];
-      cells.forEach((value, i) => {
-        const td = document.createElement('td');
-        td.textContent = value;
-        if (i === 3) td.className = it.image_label;
-        tr.appendChild(td);
-      });
+      const when = new Date(/[zZ]|[+-]\d\d:\d\d$/.test(it.created_at) ? it.created_at : it.created_at + 'Z');
+      cell(tr, isNaN(when) ? it.created_at : fmt.format(when), 'time');
+      const f = cell(tr, it.filename || 'Unnamed image', 'file');
+      f.title = it.filename || '';
+      cell(tr, MODEL[it.model_name] || it.model_name);
+      cell(tr, el('span', 'pill ' + it.image_label, LABEL[it.image_label] || it.image_label));
+      if (it.image_label === 'normal' || !it.n_detections) {
+        cell(tr, el('span', 'muted', 'Below threshold'));
+      } else {
+        const wrap = el('div', 'conf');
+        const bar = el('div', 'bar');
+        const fill = el('i', it.image_label);
+        fill.style.width = Math.round(it.top_confidence * 100) + '%';
+        bar.appendChild(fill);
+        wrap.append(bar, el('span', '', Math.round(it.top_confidence * 100) + '%'));
+        cell(tr, wrap);
+      }
+      cell(tr, it.model_name === 'detector' ? String(it.n_detections) : '', 'num');
+      cell(tr, Math.round(it.inference_ms) + ' ms', 'num');
+      cell(tr, it.alerted ? el('span', 'alert-tag', 'Raised') : el('span', 'muted', 'None'));
       body.appendChild(tr);
     }
+    const counts = document.getElementById('counts');
+    [['normal', tally.normal], ['smoke', tally.smoke], ['fire', tally.fire]].forEach(([k, n]) => {
+      const c = el('span', 'count');
+      c.append(el('b', '', String(n)), document.createTextNode(LABEL[k].toLowerCase()));
+      counts.appendChild(c);
+    });
+    const a = el('span', 'count');
+    a.append(el('b', '', String(alerts)), document.createTextNode(alerts === 1 ? 'alert' : 'alerts'));
+    counts.appendChild(a);
   })
-  .catch(e => { document.getElementById('empty').textContent = 'Could not load history: ' + e; });
+  .catch(() => {
+    const empty = document.getElementById('empty');
+    empty.hidden = false;
+    empty.textContent = 'Could not load the history. Refresh the page to try again.';
+  });
 </script>
 </body>
 </html>
