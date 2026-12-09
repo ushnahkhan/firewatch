@@ -276,8 +276,8 @@ stages:
     deps:
     - path: reports/baseline_metrics.json
       hash: md5
-      md5: 06320c3a5ce0bfda660ec3ada3526121
-      size: 1926
+      md5: 89f3a49dccba6b3759318b23be683216
+      size: 3745
     - path: reports/detector_metrics.json
       hash: md5
       md5: 5d101723d3044feaa1ed506359c69a95
@@ -289,9 +289,208 @@ stages:
     outs:
     - path: reports/comparison.md
       hash: md5
-      md5: 4c84d998d8665a3d59ac8696e32fffae
-      size: 1133
+      md5: cf6cea652daca82bf76fd64bf3c2c471
+      size: 1131
     - path: reports/comparison.png
       hash: md5
-      md5: 44311ed3d0ae515e213ac3f852857864
-      size: 36335
+      md5: 20281cd356fc6eeaca0052c60f3e7ded
+      size: 30484
+  prepare_hardneg:
+    cmd: python -m src.data.hardneg
+    deps:
+    - path: src/data/hardneg.py
+      hash: md5
+      md5: 058d6256846113e803afd661484756a0
+      size: 7281
+    params:
+      params.yaml:
+        data.hardneg:
+          raw_dir: data/raw/hardneg
+          out_dir: data/processed/hardneg
+          seed: 42
+          split:
+          - 0.7
+          - 0.15
+          - 0.15
+          flowers_per_class: 20
+          places_per_category: 100
+          places_categories:
+          - sky
+          - beach
+          - coast
+          - ocean
+          - desert/sand
+          - field/wild
+          - wheat_field
+          - butte
+          - canyon
+          - badlands
+          - street
+          - downtown
+          - bazaar/outdoor
+          - market/outdoor
+          - shopfront
+          - amusement_arcade
+          - amusement_park
+          - movie_theater/indoor
+          - ticket_booth
+          - plaza
+          - auto_showroom
+          - raceway
+          - gas_station
+          - parking_lot
+          - candy_store
+          - toyshop
+          - florist_shop/indoor
+          - botanical_garden
+          - formal_garden
+          - bakery/shop
+    outs:
+    - path: data/processed/hardneg
+      hash: md5
+      md5: eb98446d1d1b2a095fba86516403a177.dir
+      size: 98945525
+      nfiles: 5041
+    - path: reports/hardneg_stats.json
+      hash: md5
+      md5: ddfb63869e47050ce6c24763a9510884
+      size: 12179
+  train_baseline:
+    cmd: python -m src.baseline.train
+    deps:
+    - path: data/processed/dfire
+      hash: md5
+      md5: 214756cc879dff9e3d318a6b472f9922.dir
+      size: 3119133449
+      nfiles: 43056
+    - path: data/processed/hardneg
+      hash: md5
+      md5: eb98446d1d1b2a095fba86516403a177.dir
+      size: 98945525
+      nfiles: 5041
+    - path: src/baseline/common.py
+      hash: md5
+      md5: e2995f5282c21a7cea42d50993a78d24
+      size: 4499
+    - path: src/baseline/train.py
+      hash: md5
+      md5: ddff7460ad93680aef30c86a18edd921
+      size: 4504
+    params:
+      params.yaml:
+        baseline:
+          img_size: 224
+          batch_size: 32
+          epochs: 10
+          lr: 0.001
+          weight_decay: 0.0001
+          seed: 42
+          num_workers: 2
+          freeze_backbone: false
+          subset_fraction: 1.0
+          run_name: baseline-v2-hardneg
+          out_dir: models/baseline
+          extra_sources:
+          - data/processed/hardneg
+          augment:
+            hflip: true
+            color_jitter: 0.2
+            random_crop: true
+          eval_sets:
+          - name: dfire_test
+            root: data/processed/dfire
+            split: test
+          - name: simuletic_test
+            root: data/processed/simuletic
+            split: test
+          - name: hardneg_test
+            root: data/processed/hardneg
+            split: test
+    outs:
+    - path: models/baseline
+      hash: md5
+      md5: e496997f13a11995c451a278c818584b.dir
+      size: 6207218
+      nfiles: 2
+    - path: reports/baseline_train_baseline.json
+      hash: md5
+      md5: 3e0bd1e5f704f48acb38ad284e1014e1
+      size: 2052
+  evaluate_baseline:
+    cmd: python -m src.baseline.evaluate
+    deps:
+    - path: data/processed/dfire
+      hash: md5
+      md5: 214756cc879dff9e3d318a6b472f9922.dir
+      size: 3119133449
+      nfiles: 43056
+    - path: data/processed/hardneg
+      hash: md5
+      md5: eb98446d1d1b2a095fba86516403a177.dir
+      size: 98945525
+      nfiles: 5041
+    - path: data/processed/simuletic
+      hash: md5
+      md5: 22a063121c8e5310acc2e35b0b532bac.dir
+      size: 339241549
+      nfiles: 480
+    - path: models/baseline
+      hash: md5
+      md5: e496997f13a11995c451a278c818584b.dir
+      size: 6207218
+      nfiles: 2
+    - path: src/baseline/common.py
+      hash: md5
+      md5: e2995f5282c21a7cea42d50993a78d24
+      size: 4499
+    - path: src/baseline/evaluate.py
+      hash: md5
+      md5: d8193d3324c42b2213f5ac3a7af81636
+      size: 6729
+    params:
+      params.yaml:
+        baseline:
+          img_size: 224
+          batch_size: 32
+          epochs: 10
+          lr: 0.001
+          weight_decay: 0.0001
+          seed: 42
+          num_workers: 2
+          freeze_backbone: false
+          subset_fraction: 1.0
+          run_name: baseline-v2-hardneg
+          out_dir: models/baseline
+          extra_sources:
+          - data/processed/hardneg
+          augment:
+            hflip: true
+            color_jitter: 0.2
+            random_crop: true
+          eval_sets:
+          - name: dfire_test
+            root: data/processed/dfire
+            split: test
+          - name: simuletic_test
+            root: data/processed/simuletic
+            split: test
+          - name: hardneg_test
+            root: data/processed/hardneg
+            split: test
+    outs:
+    - path: reports/baseline_cm_dfire_test_baseline.png
+      hash: md5
+      md5: df56add15df849c44332686db4168b38
+      size: 25663
+    - path: reports/baseline_cm_hardneg_test_baseline.png
+      hash: md5
+      md5: d6d41ac8510042f8518fcecc03ed6fa2
+      size: 21501
+    - path: reports/baseline_cm_simuletic_test_baseline.png
+      hash: md5
+      md5: 7208a977186da58ac5d729f20c314fba
+      size: 21683
+    - path: reports/baseline_metrics.json
+      hash: md5
+      md5: 89f3a49dccba6b3759318b23be683216
+      size: 3745

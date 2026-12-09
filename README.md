@@ -105,6 +105,20 @@ Hyperparameters (image size, batch size, epochs, learning rate, seed, augmentati
 
 Each category is split 70/15/15 into train/val/test. `evaluate_baseline` adds a `hardneg_test` set and, for every set, a **false-alarm rate**: the share of truly normal images labelled fire or smoke. It is reported at argmax (`alarms_argmax`) and with the API's 0.60 threshold (`alarms_serving`). Train it on a Colab GPU with `notebooks/train_baseline_colab.ipynb`, which runs `dvc repro evaluate_baseline`, compares v1 and v2, registers v2 (`--model-dirs models/baseline`, alias `staging`), uploads the ONNX export and pushes to DVC. Don't let the register script compare v1 and v2 directly: v2's validation set includes the hard negatives, so the two validation F1 scores aren't comparable.
 
+v2 results (Colab T4 run, MLflow run `669adea1`, registry version `firewatch-baseline` v2, alias `staging`):
+
+| Test set | v1 | v2 |
+|---|---|---|
+| D-Fire test, macro-F1 | 0.772 | **0.949** |
+| D-Fire test, normal images called normal | 66.2% | **97.2%** |
+| D-Fire test, fire / smoke recall | 0.94 / 0.79 | 0.94 / 0.93 |
+| D-Fire test, false alarms at 0.60 | n/a | 2.2% |
+| hardneg test (756 flowers / scenes), false alarms at 0.60 | n/a | **0.8%** (6 images) |
+| Simuletic test (50 images), macro-F1 | 0.824 | 0.732 |
+| Simuletic test, fire recall | 0.83 | 0.53 |
+
+On Simuletic, v2 calls 14 of the 30 fire images normal (see Known limits).
+
 **Detector** (YOLOv8 nano; needs a GPU for the full data, see below):
 
 ```bash
@@ -151,11 +165,12 @@ Baseline rows are the registered run `baseline-v1` (macro averages; Simuletic ma
 
 - Simuletic is small and possibly staged or simulated: its test split is 50 images (30 fire, 20 smoke, no normal), so scores there are rough indications only.
 - Fog vs smoke confusion and night scenes are known weak spots and are not addressed here.
-- Baseline v1 was trained on a 10% subset for 2 epochs on CPU to fit the time available; the settings are recorded in MLflow. The two v1 configurations are within noise of each other. v2 (see "Baseline v2: hard negatives") replaces it.
+- Baseline v1 was trained on a 10% subset for 2 epochs on CPU; v2 (see "Baseline v2: hard negatives") replaces it.
+- Baseline v2 is worse than v1 on Simuletic fire: 14 of its 30 fire images are predicted normal (fire recall 0.83 to 0.53). Simuletic is small and possibly synthetic, but this suggests the hard negatives made v2 cautious about unusual-looking fire.
+- The baseline's 5.8 ms inference time in `reports/comparison.md` was measured in Colab, not on the same CPU as the detector's, so the two times are not comparable.
 - FIRESENSE was dropped (no bounding boxes).
 - The detector was trained for 15 epochs on a Colab T4 GPU (full D-Fire train split); it has not been tuned further. Smoke is its weakest class: on D-Fire test 199 of 1,186 smoke images are predicted as normal.
 - `dvc.lock` comes from the Linux (Colab) run. `.gitattributes` forces LF line endings so the hashes match on Windows too; outputs written by a pipeline run on Windows can still hash differently, so use Linux or Colab for `dvc repro`.
-- `train_baseline` and `evaluate_baseline` were run directly, not through `dvc repro`, so they are not in `dvc.lock` yet and `dvc status` lists them.
 
 ## Git workflow
 
