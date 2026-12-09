@@ -1,0 +1,5 @@
+# Model serving without torch: ONNX exports of the detector and baseline (src.tracking.export_onnx),
+# downloaded from the MLflow registry at startup.
+onnxruntime
+numpy
+mlflow-skinny

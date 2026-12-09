@@ -20,6 +20,7 @@
   #badge.smoke { background: #7f8c8d; color: #fff; }
   #badge.normal { background: #27ae60; color: #fff; }
   #alert { display: none; background: #c0392b; color: #fff; padding: 0.7rem 1rem; border-radius: 6px; font-weight: 600; margin: 1rem 0; }
+  #stubwarn { display: none; background: #f9e79f; color: #7d6608; padding: 0.7rem 1rem; border-radius: 6px; font-weight: 600; margin: 1rem 0; }
   pre { background: #f4f4f4; padding: 0.8rem; border-radius: 6px; overflow-x: auto; }
 </style>
 </head>
@@ -28,6 +29,7 @@
 <h1>FireWatch</h1>
 <p class="sub">Upload an image to detect fire and smoke.</p>
 <p class="note">Prototype only. Not a certified safety system.</p>
+<div id="stubwarn">Placeholder model loaded: results are fixed and NOT real predictions.</div>
 <div class="row">
   <input type="file" id="file" accept="image/*">
   <select id="model" title="Model">
@@ -53,6 +55,10 @@ const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 const out = document.getElementById('out');
 let img = null;
+
+fetch('/health').then(r => r.json()).then(h => {
+  if (h.model_source === 'stub') document.getElementById('stubwarn').style.display = 'block';
+}).catch(() => {});
 
 function resetResult() {
   badge.textContent = 'no result yet';

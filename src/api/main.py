@@ -41,12 +41,16 @@ async def drift_loop(interval: int):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Load both models once at startup (so the first request is fast and load errors show in the
-    logs) and start the periodic drift check when DRIFT_INTERVAL_SECONDS > 0."""
+    logs) and start the periodic drift check when DRIFT_INTERVAL_SECONDS > 0.
+    With FIREWATCH_REQUIRE_REAL=1 a model that cannot be loaded stops the startup, so a deploy
+    without real weights fails visibly instead of serving placeholder predictions."""
     for name in MODEL_NAMES:
         try:
             get_model(name)
         except Exception:
             logger.exception("startup: could not load model %s", name)
+            if os.environ.get("FIREWATCH_REQUIRE_REAL") == "1":
+                raise
     task = None
     interval = int(os.environ.get("DRIFT_INTERVAL_SECONDS", "0") or 0)
     if interval > 0:

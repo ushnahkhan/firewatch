@@ -180,7 +180,13 @@ FireWatch serves the registered models behind a FastAPI service with a small web
     pip install -r requirements-dev.txt
     python -m uvicorn src.api.main:app --port 8000
 
-Without MLflow credentials the API serves placeholder (stub) models and `/health` shows `"model_source": "stub"`. To serve the real models set `MLFLOW_TRACKING_URI`, `MLFLOW_TRACKING_USERNAME`, `MLFLOW_TRACKING_PASSWORD` (see Setup above) and also `pip install -r requirements-model.txt` (needs torch). To use weight files instead, set `FIREWATCH_WEIGHTS_DIR` to a folder holding `detector/best.pt` and `baseline/model.pt`.
+Without MLflow credentials the API serves placeholder (stub) models: their output is fixed (detector always "fire 0.90", baseline always "smoke 0.70") whatever the image, `/health` shows `"model_source": "stub"` and the upload page shows a yellow warning. To serve the real models, set `MLFLOW_TRACKING_URI`, `MLFLOW_TRACKING_USERNAME` and `MLFLOW_TRACKING_PASSWORD` (see Setup above) and `pip install -r requirements-serve.txt`. To use weight files instead, set `FIREWATCH_WEIGHTS_DIR` to a folder holding `detector/model.onnx` and `baseline/model.onnx`, each with its `meta.json` (`.pt` / `.pth` files also work if torch is installed).
+
+**Serving models (ONNX).** The API runs ONNX exports of both models on onnxruntime, without torch. The detector is about 12 MB and the baseline about 6 MB, and the whole service uses about 175 MB of RAM, so it fits on a 512 MB free instance. After registering a new model version, export it once (this needs `requirements-model.txt`, `onnxruntime` and the MLflow variables):
+
+    python -m src.tracking.export_onnx            # both models; --only detector, --out exported/, --no-upload
+
+The script picks the served version (alias `staging`, else the newest), checks that onnxruntime gives the same output as torch, and uploads `onnx/model.onnx` and `onnx/meta.json` to that version's MLflow run. The API downloads them at startup.
 
 ### Run the whole stack with Docker (one command)
 
@@ -214,7 +220,8 @@ Example: `curl -F "file=@fire.png" "http://localhost:8000/predict?model=detector
 |---|---|---|
 | `MLFLOW_TRACKING_URI`, `_USERNAME`, `_PASSWORD` | unset | Where the registered models are loaded from |
 | `FIREWATCH_WEIGHTS_DIR` | unset | Load weights from this folder instead of MLflow |
-| `FIREWATCH_REQUIRE_REAL` | unset | `1` = fail at startup if the real model cannot be loaded (no stub fallback) |
+| `FIREWATCH_REQUIRE_REAL` | unset (Docker: `1`) | `1` = fail at startup if the real model cannot be loaded (no stub fallback) |
+| `FIREWATCH_THREADS` | `1` | onnxruntime threads per model |
 | `ALERT_THRESHOLD` | `0.5` | Minimum confidence for an alert |
 | `ALERT_WEBHOOK_URL` | unset | Each alert is also POSTed here as JSON |
 | `FIREWATCH_DB` | `firewatch_history.db` | SQLite history (Docker: `/data/firewatch_history.db`) |
@@ -232,7 +239,14 @@ Example: `curl -F "file=@fire.png" "http://localhost:8000/predict?model=detector
 
 ### CI/CD
 
-`.github/workflows/ci.yml` on every push: ruff lint, 41 pytest tests, Docker build and `/health` smoke test; on `main` it also pushes `ghcr.io/ushnahkhan/firewatch` (tags `latest`, commit SHA) and deploys to the Hugging Face Space (needs the `HF_TOKEN` secret and `HF_SPACE` variable, see below).
+`.github/workflows/ci.yml` on every push: ruff lint, the pytest suite, Docker build and `/health` smoke test (placeholder models, since CI has no MLflow credentials); on `main` it also pushes `ghcr.io/ushnahkhan/firewatch` (tags `latest`, commit SHA) and deploys to the Hugging Face Space (needs the `HF_TOKEN` secret and `HF_SPACE` variable, see below).
+
+### Deploy on Render (free web service)
+
+1. Run `python -m src.tracking.export_onnx` once (see "Serving models" above), so that the registered runs hold `onnx/model.onnx`.
+2. Render service **Environment**: add `MLFLOW_TRACKING_URI` (`https://dagshub.com/ushnahkhan/firewatch.mlflow`), `MLFLOW_TRACKING_USERNAME` and `MLFLOW_TRACKING_PASSWORD` (a DagsHub token).
+3. The image sets `FIREWATCH_REQUIRE_REAL=1`. If the models cannot be loaded, the deploy fails and the reason is in the logs; the service never serves the placeholder models. Check `/health`: it should show `"model_source": "mlflow"` and a version ending in `-onnx`.
+4. Render deploys the branch set under **Settings > Build & Deploy > Branch** (normally `main`). To try a feature branch first, switch that setting or create a second service for the branch.
 
 ### Deploy for free on Hugging Face Spaces
 

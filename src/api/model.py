@@ -5,23 +5,32 @@ Interface the rest of the app relies on:
     each dict: {"label": "fire"|"smoke", "confidence": float, "box": [x1,y1,x2,y2]}
 
 Where the weights come from (first match wins):
-    1. FIREWATCH_WEIGHTS_DIR/<name>/  (offline: detector/best.pt, baseline/model.pt or model.pth)
+    1. FIREWATCH_WEIGHTS_DIR/<name>/  (offline: model.onnx, else detector/best.pt or
+       baseline/model.pt / model.pth)
     2. the MLflow model registry (needs MLFLOW_TRACKING_URI / USERNAME / PASSWORD):
-       firewatch-detector and firewatch-baseline, alias "staging" or else the newest version
+       firewatch-detector and firewatch-baseline, alias "staging" or else the newest version.
+       The run's onnx/ artifacts (written by src.tracking.export_onnx) are preferred; the
+       registered_model/ torch weights are only used when torch is installed.
     3. placeholder stub models (used by tests and when nothing above is configured)
+
+The ONNX path needs only onnxruntime + numpy, so the serving image fits in 512 MB of RAM.
 
 If 1 or 2 is configured but loading fails, the error is logged and the stub is used, so the
 service still starts. Set FIREWATCH_REQUIRE_REAL=1 to fail instead (recommended in production).
 /health reports model_source ("local", "mlflow" or "stub") so a silent fallback is visible.
 """
+import json
 import logging
 import os
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
+
 logger = logging.getLogger("firewatch.model")
 
 CONF = 0.25
+IOU = 0.45
 MODEL_NAMES = ("baseline", "detector")
 REGISTERED = {"baseline": "firewatch-baseline", "detector": "firewatch-detector"}
 BASELINE_CLASSES = ["fire", "smoke", "normal"]  # index order of the Phase 1 classifier
@@ -55,18 +64,40 @@ def _weights_patterns(name: str) -> list[str]:
     return ["best.pt"] if name == "detector" else ["model.pth", "model.pt"]
 
 
+def _torch_available() -> bool:
+    try:
+        import torch  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
 def _local_weights(name: str):
     root = os.environ.get("FIREWATCH_WEIGHTS_DIR")
     if not root or not (Path(root) / name).is_dir():
         return None
-    path = _find(Path(root) / name, _weights_patterns(name))
+    folder = Path(root) / name
+    path = _find(folder, ["model.onnx"]) or _find(folder, _weights_patterns(name))
     if path is None:
-        raise FileNotFoundError(f"no weights file for '{name}' under {Path(root) / name}")
-    return path, f"local-{name}", "local"
+        raise FileNotFoundError(f"no weights file for '{name}' under {folder}")
+    return path, f"local-{name}" + ("-onnx" if path.suffix == ".onnx" else ""), "local"
+
+
+def resolve_version(client, reg: str):
+    """The registered version to serve: alias 'staging', else the newest version."""
+    try:
+        return client.get_model_version_by_alias(reg, "staging")
+    except Exception:  # no alias set: fall back to the newest registered version
+        versions = client.search_model_versions(f"name='{reg}'")
+        if not versions:
+            raise RuntimeError(f"no registered versions for '{reg}'")
+        return max(versions, key=lambda v: int(v.version))
 
 
 def _mlflow_weights(name: str):
-    """Download the registered model's files for `name` and return (weights_path, version, 'mlflow')."""
+    """Download the registered model's files for `name` and return (weights_path, version, 'mlflow').
+
+    Prefers the run's onnx/ artifacts; falls back to registered_model/ (torch) if torch is installed."""
     if not os.environ.get("MLFLOW_TRACKING_URI"):
         return None
     os.environ.setdefault("MLFLOW_HTTP_REQUEST_TIMEOUT", "30")  # fail fast instead of hanging
@@ -76,15 +107,19 @@ def _mlflow_weights(name: str):
 
     client = MlflowClient()
     reg = REGISTERED[name]
-    try:
-        mv = client.get_model_version_by_alias(reg, "staging")
-    except Exception:  # no alias set: fall back to the newest registered version
-        versions = client.search_model_versions(f"name='{reg}'")
-        if not versions:
-            raise RuntimeError(f"no registered versions for '{reg}'")
-        mv = max(versions, key=lambda v: int(v.version))
+    mv = resolve_version(client, reg)
     cache = Path(os.environ.get("FIREWATCH_CACHE", "/tmp/firewatch_models")) / reg / str(mv.version)
     cache.mkdir(parents=True, exist_ok=True)
+    try:
+        folder = mlflow.artifacts.download_artifacts(run_id=mv.run_id, artifact_path="onnx", dst_path=str(cache))
+        path = _find(Path(folder), ["model.onnx"])
+        if path is not None:
+            return path, f"{reg}-v{mv.version}-onnx", "mlflow"
+    except Exception as exc:
+        if not _torch_available():
+            raise RuntimeError(f"no onnx/ artifacts in run {mv.run_id} of '{reg}' and torch is not "
+                               "installed; run `python -m src.tracking.export_onnx` first") from exc
+        logger.warning("no onnx/ artifacts for %s v%s; trying the torch weights", reg, mv.version)
     folder = mlflow.artifacts.download_artifacts(
         run_id=mv.run_id, artifact_path="registered_model", dst_path=str(cache))
     path = _find(Path(folder), _weights_patterns(name))
@@ -139,6 +174,132 @@ def _build_baseline(path: Path, version: str, source: str):
     return SimpleNamespace(version=version, source=source, predict=predict)
 
 
+# ---------------------------------------------------------------- ONNX models (no torch)
+def _ort_session(path: Path):
+    import onnxruntime as ort
+
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = int(os.environ.get("FIREWATCH_THREADS", "1"))
+    return ort.InferenceSession(str(path), sess_options=opts, providers=["CPUExecutionProvider"])
+
+
+def _read_meta(path: Path) -> dict:
+    meta = path.parent / "meta.json"
+    return json.loads(meta.read_text()) if meta.exists() else {}
+
+
+def letterbox(image, size: int):
+    """Resize keeping aspect ratio and pad to size x size with grey (as Ultralytics does).
+    Returns (NCHW float32 in [0,1], scale, (pad_x, pad_y))."""
+    from PIL import Image
+
+    w, h = image.size
+    scale = min(size / w, size / h)
+    nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
+    pad_x, pad_y = (size - nw) // 2, (size - nh) // 2
+    canvas = Image.new("RGB", (size, size), (114, 114, 114))
+    canvas.paste(image.convert("RGB").resize((nw, nh), Image.BILINEAR), (pad_x, pad_y))
+    x = np.asarray(canvas, dtype=np.float32).transpose(2, 0, 1)[None] / 255.0
+    return x, scale, (pad_x, pad_y)
+
+
+def nms(boxes: np.ndarray, scores: np.ndarray, iou: float = IOU) -> list[int]:
+    """Greedy non-maximum suppression on xyxy boxes; returns kept indices, best first."""
+    order = scores.argsort()[::-1]
+    keep = []
+    areas = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
+    while order.size:
+        i = int(order[0])
+        keep.append(i)
+        rest = order[1:]
+        xx1 = np.maximum(boxes[i, 0], boxes[rest, 0])
+        yy1 = np.maximum(boxes[i, 1], boxes[rest, 1])
+        xx2 = np.minimum(boxes[i, 2], boxes[rest, 2])
+        yy2 = np.minimum(boxes[i, 3], boxes[rest, 3])
+        inter = np.clip(xx2 - xx1, 0, None) * np.clip(yy2 - yy1, 0, None)
+        overlap = inter / (areas[i] + areas[rest] - inter + 1e-9)
+        order = rest[overlap <= iou]
+    return keep
+
+
+def decode_yolo(output: np.ndarray, names: dict, scale: float, pad: tuple, image_size: tuple,
+                conf: float = CONF, iou: float = IOU) -> list[dict]:
+    """YOLOv8 ONNX output (1, 4 + nc, N) with cx,cy,w,h in letterboxed pixels -> detection dicts
+    in original image pixels (per-class NMS)."""
+    pred = output[0].T  # (N, 4 + nc)
+    cls_scores = pred[:, 4:]
+    cls = cls_scores.argmax(1)
+    score = cls_scores.max(1)
+    mask = score >= conf
+    if not mask.any():
+        return []
+    pred, cls, score = pred[mask], cls[mask], score[mask]
+    cx, cy, bw, bh = pred[:, 0], pred[:, 1], pred[:, 2], pred[:, 3]
+    boxes = np.stack([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2], axis=1)
+    boxes[:, [0, 2]] = (boxes[:, [0, 2]] - pad[0]) / scale
+    boxes[:, [1, 3]] = (boxes[:, [1, 3]] - pad[1]) / scale
+    w, h = image_size
+    boxes[:, [0, 2]] = boxes[:, [0, 2]].clip(0, w)
+    boxes[:, [1, 3]] = boxes[:, [1, 3]].clip(0, h)
+    out = []
+    for c in np.unique(cls):
+        idx = np.where(cls == c)[0]
+        for k in nms(boxes[idx], score[idx], iou):
+            j = idx[k]
+            out.append({"label": names[int(c)], "confidence": float(score[j]),
+                        "box": [float(v) for v in boxes[j]]})
+    return sorted(out, key=lambda d: d["confidence"], reverse=True)
+
+
+def _build_detector_onnx(path: Path, version: str, source: str):
+    meta = _read_meta(path)
+    names = {int(k): v for k, v in meta.get("names", {"0": "smoke", "1": "fire"}).items()}
+    size = int(meta.get("imgsz", 640))
+    sess = _ort_session(path)
+    input_name = sess.get_inputs()[0].name
+
+    def predict(image):
+        x, scale, pad = letterbox(image, size)
+        output = sess.run(None, {input_name: x})[0]
+        return decode_yolo(output, names, scale, pad, image.size)
+
+    return SimpleNamespace(version=version, source=source, predict=predict)
+
+
+def classifier_input(image, size: int = 224, mean=MEAN, std=STD) -> np.ndarray:
+    from PIL import Image
+
+    x = np.asarray(image.convert("RGB").resize((size, size), Image.BILINEAR), dtype=np.float32) / 255.0
+    x = (x - np.array(mean, dtype=np.float32)) / np.array(std, dtype=np.float32)
+    return x.transpose(2, 0, 1)[None].astype(np.float32)
+
+
+def classify(logits: np.ndarray, classes: list[str], image_size: tuple) -> list[dict]:
+    z = logits.reshape(-1).astype(np.float64)
+    probs = np.exp(z - z.max())
+    probs /= probs.sum()
+    idx = int(probs.argmax())
+    if classes[idx] == "normal":
+        return []
+    w, h = image_size
+    return [{"label": classes[idx], "confidence": float(probs[idx]), "box": [0.0, 0.0, float(w), float(h)]}]
+
+
+def _build_baseline_onnx(path: Path, version: str, source: str):
+    meta = _read_meta(path)
+    classes = meta.get("classes", BASELINE_CLASSES)
+    size = int(meta.get("size", 224))
+    mean, std = tuple(meta.get("mean", MEAN)), tuple(meta.get("std", STD))
+    sess = _ort_session(path)
+    input_name = sess.get_inputs()[0].name
+
+    def predict(image):
+        logits = sess.run(None, {input_name: classifier_input(image, size, mean, std)})[0]
+        return classify(logits, classes, image.size)
+
+    return SimpleNamespace(version=version, source=source, predict=predict)
+
+
 # ---------------------------------------------------------------- public
 def load_model(name: str = "detector"):
     if name not in MODEL_NAMES:
@@ -147,7 +308,10 @@ def load_model(name: str = "detector"):
         found = _local_weights(name) or _mlflow_weights(name)
         if found is not None:
             path, version, source = found
-            build = _build_detector if name == "detector" else _build_baseline
+            if path.suffix == ".onnx":
+                build = _build_detector_onnx if name == "detector" else _build_baseline_onnx
+            else:
+                build = _build_detector if name == "detector" else _build_baseline
             model = build(path, version, source)
             logger.info("loaded %s model %s from %s", name, version, source)
             return model
@@ -155,6 +319,10 @@ def load_model(name: str = "detector"):
         if os.environ.get("FIREWATCH_REQUIRE_REAL") == "1":
             raise
         logger.exception("could not load real '%s' model; falling back to the stub", name)
+    if os.environ.get("FIREWATCH_REQUIRE_REAL") == "1":
+        raise RuntimeError(f"no real '{name}' model configured (set MLFLOW_TRACKING_URI or "
+                           "FIREWATCH_WEIGHTS_DIR) and FIREWATCH_REQUIRE_REAL=1")
+    logger.warning("serving the PLACEHOLDER '%s' model: its outputs are fixed, not real predictions", name)
     return _stub(name)
 
 
