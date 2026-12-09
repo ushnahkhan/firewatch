@@ -16,15 +16,38 @@ from src.baseline.common import (CLASS_NAMES, build_model, load_params, make_dat
                                  mlflow_enabled, read_items)
 
 
+SERVING_THRESHOLD = 0.60  # src/api/model.py DEFAULT_THRESHOLDS["baseline"]
+NORMAL = CLASS_NAMES.index("normal")
+
+
 @torch.no_grad()
 def predict(model, items, p, device):
+    """Returns (y_true, y_pred, top_prob) with y_pred = argmax."""
     loader = torch.utils.data.DataLoader(make_dataset(items, p["img_size"], False, {}),
                                          batch_size=p["batch_size"], num_workers=p["num_workers"])
-    y_true, y_pred = [], []
+    y_true, y_pred, top = [], [], []
     for x, y in loader:
-        y_pred += model(x.to(device)).argmax(1).tolist()
+        probs = torch.softmax(model(x.to(device)), dim=1)
+        conf, pred = probs.max(1)
+        y_pred += pred.tolist()
+        top += conf.tolist()
         y_true += y.tolist()
-    return y_true, y_pred
+    return y_true, y_pred, top
+
+
+def alarm_stats(y_true, y_pred, top, threshold=0.0):
+    """False-alarm rate (true normal -> fire/smoke) and per-hazard recall when fire/smoke
+    outputs below `threshold` count as normal, as the API does."""
+    pred = [yp if (yp == NORMAL or c >= threshold) else NORMAL for yp, c in zip(y_pred, top)]
+    normals = [yp for yt, yp in zip(y_true, pred) if yt == NORMAL]
+    out = {"threshold": threshold,
+           "false_alarm_rate": (sum(yp != NORMAL for yp in normals) / len(normals)) if normals else None}
+    for i, c in enumerate(CLASS_NAMES):
+        if c == "normal":
+            continue
+        hits = [yp for yt, yp in zip(y_true, pred) if yt == i]
+        out[f"{c}_recall"] = (sum(yp == i for yp in hits) / len(hits)) if hits else None
+    return out
 
 
 @torch.no_grad()
@@ -88,7 +111,7 @@ def main():
             print(f"skip {es['name']}: {csv_path} not found")
             continue
         items = read_items(csv_path, es["root"], es["split"])
-        y_true, y_pred = predict(model, items, p, device)
+        y_true, y_pred, top = predict(model, items, p, device)
         rep = classification_report(y_true, y_pred, labels=[0, 1, 2], target_names=CLASS_NAMES,
                                     output_dict=True, zero_division=0)
         cm = confusion_matrix(y_true, y_pred, labels=[0, 1, 2])
@@ -107,13 +130,17 @@ def main():
             "per_class": {c: {k: rep[c][k] for k in ("precision", "recall", "f1-score", "support")}
                           for c in CLASS_NAMES},
             "confusion_matrix": cm.tolist(),
+            "alarms_argmax": alarm_stats(y_true, y_pred, top),
+            "alarms_serving": alarm_stats(y_true, y_pred, top, SERVING_THRESHOLD),
             "inference_ms": inference_ms(model, items, p, device),
         }
         fig = Path("reports") / f"baseline_cm_{es['name']}_{out_dir.name}.png"
         plot_cm(cm, f"baseline - {es['name']}", fig)
         figs.append(fig)
         print(es["name"], {k: round(v, 4) for k, v in results[es["name"]].items()
-                           if isinstance(v, float)})
+                           if isinstance(v, float)},
+              "serving:", {k: (round(v, 4) if isinstance(v, float) else v)
+                           for k, v in results[es["name"]]["alarms_serving"].items()})
 
     out = Path("reports") / ("baseline_metrics.json" if out_dir.name == "baseline"
                              else f"baseline_metrics_{out_dir.name}.json")
@@ -126,6 +153,10 @@ def main():
             for name, r in results.items():
                 mlflow.log_metrics({f"{name}_{k}": r[k] for k in
                                     ("accuracy", "precision", "recall", "f1", "inference_ms")})
+                for tag in ("argmax", "serving"):
+                    far = r[f"alarms_{tag}"]["false_alarm_rate"]
+                    if far is not None:
+                        mlflow.log_metric(f"{name}_false_alarm_rate_{tag}", far)
             for fig in figs:
                 mlflow.log_artifact(str(fig))
             mlflow.log_artifact(str(out))

@@ -56,6 +56,16 @@ def read_items(csv_path, root, split, fraction=1.0, seed=42):
     return items
 
 
+def read_all_items(p, d, split):
+    """D-Fire items for `split` (subset_fraction applied) plus every extra source in
+    baseline.extra_sources (each a folder holding baseline_labels.csv), used in full."""
+    root = Path(d["processed_dir"])
+    items = read_items(root / "baseline_labels.csv", root, split, p["subset_fraction"], p["seed"])
+    for extra in p.get("extra_sources") or []:
+        items += read_items(Path(extra) / "baseline_labels.csv", extra, split)
+    return items
+
+
 def set_seed(seed):
     random.seed(seed)
     np.random.seed(seed)
@@ -68,7 +78,10 @@ class FireDataset(torch.utils.data.Dataset):
 
     def __init__(self, items, size, train, aug):
         self.items, self.size = items, size
-        tfs = [transforms.Resize((size, size))]
+        if train and aug.get("random_crop"):
+            tfs = [transforms.RandomResizedCrop(size, scale=(0.6, 1.0))]
+        else:
+            tfs = [transforms.Resize((size, size))]
         if train and aug.get("hflip"):
             tfs.append(transforms.RandomHorizontalFlip())
         cj = float(aug.get("color_jitter", 0) or 0)

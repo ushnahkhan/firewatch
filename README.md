@@ -98,6 +98,13 @@ python -m src.baseline.register
 
 Hyperparameters (image size, batch size, epochs, learning rate, seed, augmentation) live in `params.yaml` under `baseline:`. Use `baseline.subset_fraction` (for example `0.1`) to develop on a subset; run `1.0` for the full data. Use `baseline.num_workers=0` if data loading errors on your machine.
 
+**Baseline v2: hard negatives.** v1 (10% of D-Fire, 2 epochs) labelled 34% of D-Fire's normal test images as fire or smoke. It also raised alarms on everyday photos: a lotus scored "fire 0.99" and a neon street "smoke". D-Fire's normal images are mostly plain outdoor and CCTV scenes, so warm colours alone were enough to say fire. v2 is trained on the full D-Fire train split for 10 epochs, with random-crop augmentation, plus about 5,000 extra **normal** images built by `prepare_hardneg` (`src/data/hardneg.py`, settings in `params.yaml` `data.hardneg`):
+
+- 20 images from each class of **Oxford Flowers102**, including lotus, marigold, sunflower and tiger lily (Oxford VGG, research use);
+- 100 images from each of 30 **Places365** scene categories (validation set, 256 px; MIT CSAIL, research and education use): sunsets and sky, neon streets and markets, and settings full of orange or red objects such as car showrooms, gas stations and candy stores. Categories that can contain real fire, smoke or steam (volcano, campsite, kitchens, sauna, hot spring, industrial area and others) are refused in the code.
+
+Each category is split 70/15/15 into train/val/test. `evaluate_baseline` adds a `hardneg_test` set and, for every set, a **false-alarm rate**: the share of truly normal images labelled fire or smoke. It is reported at argmax (`alarms_argmax`) and with the API's 0.60 threshold (`alarms_serving`). Train it on a Colab GPU with `notebooks/train_baseline_colab.ipynb`, which runs `dvc repro evaluate_baseline`, compares v1 and v2, registers v2 (`--model-dirs models/baseline`, alias `staging`), uploads the ONNX export and pushes to DVC. Don't let the register script compare v1 and v2 directly: v2's validation set includes the hard negatives, so the two validation F1 scores aren't comparable.
+
 **Detector** (YOLOv8 nano; needs a GPU for the full data, see below):
 
 ```bash
@@ -144,7 +151,7 @@ Baseline rows are the registered run `baseline-v1` (macro averages; Simuletic ma
 
 - Simuletic is small and possibly staged or simulated: its test split is 50 images (30 fire, 20 smoke, no normal), so scores there are rough indications only.
 - Fog vs smoke confusion and night scenes are known weak spots and are not addressed here.
-- The baseline was trained on a 10% subset for 2 epochs on CPU to fit the time available; the settings are recorded in `params.yaml` and in each MLflow run. The two baseline configurations are within noise of each other.
+- Baseline v1 was trained on a 10% subset for 2 epochs on CPU to fit the time available; the settings are recorded in MLflow. The two v1 configurations are within noise of each other. v2 (see "Baseline v2: hard negatives") replaces it.
 - FIRESENSE was dropped (no bounding boxes).
 - The detector was trained for 15 epochs on a Colab T4 GPU (full D-Fire train split); it has not been tuned further. Smoke is its weakest class: on D-Fire test 199 of 1,186 smoke images are predicted as normal.
 - `dvc.lock` comes from the Linux (Colab) run. `.gitattributes` forces LF line endings so the hashes match on Windows too; outputs written by a pipeline run on Windows can still hash differently, so use Linux or Colab for `dvc repro`.

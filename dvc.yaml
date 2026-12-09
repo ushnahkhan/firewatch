@@ -59,10 +59,21 @@ stages:
       - data/processed/simuletic
       - data/processed/data.yaml
       - reports/simuletic_stats.json
+  prepare_hardneg:
+    cmd: python -m src.data.hardneg
+    deps:
+      - src/data/hardneg.py
+    params:
+      - data.hardneg
+    outs:
+      - data/processed/hardneg
+      - reports/hardneg_stats.json:
+          cache: false
   train_baseline:
     cmd: python -m src.baseline.train
     deps:
       - data/processed/dfire
+      - data/processed/hardneg
       - src/baseline/common.py
       - src/baseline/train.py
     params:
@@ -75,6 +86,7 @@ stages:
     deps:
       - data/processed/dfire
       - data/processed/simuletic
+      - data/processed/hardneg
       - models/baseline
       - src/baseline/common.py
       - src/baseline/evaluate.py
@@ -86,6 +98,7 @@ stages:
     outs:
       - reports/baseline_cm_dfire_test_baseline.png
       - reports/baseline_cm_simuletic_test_baseline.png
+      - reports/baseline_cm_hardneg_test_baseline.png
   train_detector:
     cmd: python -m src.detector.train
     deps:
